@@ -73,7 +73,7 @@ function entryFor(asset: AudioPackAsset): FileAudioEntry | null {
   }
 }
 
-function playKey(key: string): boolean {
+function playKey(key: string, scope?: string): boolean {
   const asset = byKey.get(key)
 
   if (!asset) {
@@ -87,12 +87,14 @@ function playKey(key: string): boolean {
     return false
   }
 
+  const options = scope ? { scope } : undefined
+
   if (identity.role === 'voice') {
-    audioManager.playFileVoice(entry)
+    audioManager.playFileVoice(entry, options)
   } else if (identity.role === 'music') {
-    audioManager.playFileMusic(entry)
+    audioManager.playFileMusic(entry, options)
   } else {
-    audioManager.playFileEffect(entry)
+    audioManager.playFileEffect(entry, options)
   }
 
   return true
@@ -105,6 +107,7 @@ export const audioPackRuntime = {
     event: MissionAudioEvent,
     day: number,
     options: LocalCueSelectionOptions = {},
+    scope?: string,
   ): boolean {
     const rotationKey = `${event}:${day}`
     const variant = rotations.get(rotationKey) ?? 0
@@ -117,12 +120,13 @@ export const audioPackRuntime = {
     if (
       event === 'mission.success' ||
       event === 'mission.error' ||
-      event === 'mission.hint'
+      event === 'mission.hint' ||
+      event === 'mission.help'
     ) {
       rotations.set(rotationKey, variant + 1)
     }
 
-    return playKey(key)
+    return playKey(key, scope)
   },
 
   playAsset(key: string): boolean {

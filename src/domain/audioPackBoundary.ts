@@ -22,6 +22,7 @@ export type AudioPackSlot =
   | 'success'
   | 'error'
   | 'hint'
+  | 'help'
   | 'gift'
   | 'complete'
   | 'tree'
@@ -93,6 +94,7 @@ export type MissionAudioEvent =
   | 'mission.success'
   | 'mission.error'
   | 'mission.hint'
+  | 'mission.help'
   | 'gift.found'
   | 'mission.complete'
 
@@ -140,12 +142,13 @@ export const MUSIC_SURFACE_KEYS: Readonly<Record<MusicSurface, string>> = {
 export const WELCOME_AUDIO_KEY = 'voice.trasto.welcome'
 
 /**
- * Music surface for a mission. Days 1 and 18 keep their existing audio
- * agreement: day 1 owns `music.dance` and day 18 prohibits music during the
- * bell sequences. The mystery set follows the review music table.
+ * Music surface for a mission. Days 1, 7 and 18 keep their existing audio
+ * agreement: day 1 owns `music.dance`, day 7 is the karaoke (its own
+ * instrumental and voices must stay isolated) and day 18 prohibits music
+ * during the bell sequences. The mystery set follows the review music table.
  */
 const MYSTERY_MUSIC_DAYS: ReadonlySet<number> = new Set([14, 20, 22, 24])
-const MISSION_MUSIC_EXEMPT_DAYS: ReadonlySet<number> = new Set([1, 18])
+const MISSION_MUSIC_EXEMPT_DAYS: ReadonlySet<number> = new Set([1, 7, 18])
 
 export function resolveMissionMusicSurface(day: number): MusicSurface | null {
   if (MISSION_MUSIC_EXEMPT_DAYS.has(day)) {
@@ -171,7 +174,11 @@ const SUFFIX_RULES: readonly (readonly [RegExp, AudioPackSlot])[] = [
   [/^regalo-encontrado(?:-completo)?$/, 'gift'],
   [/^acierto\d*$/, 'success'],
   [/^error\d*$/, 'error'],
-  [/^(?:ayuda|ayuda\d+|buscar-regalo|pista)$/, 'hint'],
+  // In-game help (`ayuda`) is a different moment than the gift clue
+  // (`buscar-regalo`/`pista`); keeping them apart avoids playing a location
+  // clue when the child asks for a zone hint.
+  [/^(?:ayuda|ayuda\d+)$/, 'help'],
+  [/^(?:buscar-regalo|pista)$/, 'hint'],
   [/^(?:cuenta-atras|inicio|diez-segundos|mitad|tiempo)$/, 'timer'],
   [/^orden\d+$/, 'order'],
   [/^(?:ultima|ultima-pareja)$/, 'last'],
@@ -433,6 +440,11 @@ export function resolveMissionCueKey(
       // Common hints (`buscar-regalo`, `pista`) only answer a missing day cue.
       return pickVariant(keysForDaySlot(assets, 99, 'hint'), variant)
     }
+
+    case 'mission.help':
+      // Game help is day-specific and never borrows the gift clue. A day that
+      // has no mapped `ayuda` stays silent instead of revealing a location.
+      return pickVariant(keysForDaySlot(assets, day, 'help'), variant)
 
     case 'gift.found': {
       const specific = pickGiftKey(assets, day, options)

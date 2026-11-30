@@ -96,6 +96,21 @@ export function matchedMemoryPairs(state: MemoryState): number {
   ).size
 }
 
+/** Voice moment for a newly matched pair. The last two pairs are special. */
+export type MemoryMatchCue = 'success' | 'last' | 'complete'
+
+export function memoryMatchCue(matchedPairs: number): MemoryMatchCue {
+  if (matchedPairs >= MEMORY_PAIRS) {
+    return 'complete'
+  }
+
+  if (matchedPairs === MEMORY_PAIRS - 1) {
+    return 'last'
+  }
+
+  return 'success'
+}
+
 export function isMemoryComplete(state: MemoryState): boolean {
   return state.cards.length > 0 && state.cards.every((card) => card.matched)
 }

@@ -107,6 +107,7 @@ export class AudioManager {
   private readonly listeners = new Set<() => void>()
   private readonly activeSources = new Set<ActiveSource>()
   private readonly voiceIdleListeners = new Set<() => void>()
+  private readonly voiceActivityListeners = new Set<(active: boolean) => void>()
   private readonly bufferCache = new Map<string, AudioBuffer>()
   private currentMusic: MusicSource | null = null
   private currentVoice: CurrentVoice | null = null
@@ -119,6 +120,7 @@ export class AudioManager {
   private musicPaused = false
   private musicSession = 0
   private currentScope = DEFAULT_SCOPE
+  private voiceActivityActive = false
   private disposed = false
 
   public readonly getSnapshot = (): AudioSnapshot => this.snapshot
@@ -140,6 +142,34 @@ export class AudioManager {
     return () => {
       this.voiceIdleListeners.delete(listener)
     }
+  }
+
+  /**
+   * Notifies when an audible voice source starts or ends. Consumers that play
+   * their own media (the day 7 instrumental) use it to duck that media only
+   * while a real locution is sounding, not merely when a voice is queued.
+   * The listener is called immediately with the current value.
+   */
+  public readonly onVoiceActivity = (
+    listener: (active: boolean) => void,
+  ): (() => void) => {
+    this.voiceActivityListeners.add(listener)
+    listener(this.isVoiceActive())
+    return () => {
+      this.voiceActivityListeners.delete(listener)
+    }
+  }
+
+  /** True while at least one voice source is actually sounding. */
+  public isVoiceActive(): boolean {
+    return [...this.activeSources].some(
+      (source) => source.channel === 'voice',
+    )
+  }
+
+  /** True while a voice is active or queued, even before its file starts. */
+  public hasVoice(): boolean {
+    return this.currentVoice !== null || this.queuedVoice !== null
   }
 
   public setPreferences(preferences: AudioPreferences): void {
@@ -1024,11 +1054,24 @@ export class AudioManager {
     const voiceActive = [...this.activeSources].some(
       (source) => source.channel === 'voice',
     )
+    this.setVoiceActivity(voiceActive)
     const mix = resolveAudioMix(this.preferences, { voiceActive })
 
     this.setGain(this.channels.music, this.musicPaused ? 0 : mix.music)
     this.setGain(this.channels.voice, mix.voice)
     this.setGain(this.channels.effects, mix.effects)
+  }
+
+  private setVoiceActivity(active: boolean): void {
+    if (this.voiceActivityActive === active) {
+      return
+    }
+
+    this.voiceActivityActive = active
+
+    for (const listener of [...this.voiceActivityListeners]) {
+      listener(active)
+    }
   }
 
   private setGain(node: GainNode, value: number): void {

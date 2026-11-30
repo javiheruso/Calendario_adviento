@@ -633,6 +633,7 @@ export default function App() {
     : getReleasedDaysWithoutStar(activeProgress, now)
   // The final town artwork frames the child calendar and the workshop artwork
   // frames the mission surfaces. Each pair keeps a wide and a portrait variant.
+  const homeSurface = view.kind === 'calendar'
   const missionSurface = view.kind === 'mission' || view.kind === 'preview'
   const backdropWide: AssetId = missionSurface
     ? 'ui.background.workshop.horizontal'
@@ -642,7 +643,7 @@ export default function App() {
     : 'ui.background.town.vertical'
 
   return (
-    <div className="app">
+    <div className={`app${homeSurface ? ' app--home' : ''}`}>
       <div className="app__backdrop" aria-hidden="true">
         <AssetGlyph
           asset={getAsset(backdropWide)}
@@ -810,12 +811,15 @@ export default function App() {
                 const next = completeMission(activeProgress, view.day)
 
                 if (next === activeProgress) {
-                  return
+                  return true
                 }
 
                 if (updateProgress(next)) {
                   playMissionComplete(view.day)
+                  return true
                 }
+
+                return false
               }}
               onRevealHint={(kind: HintKind) => {
                 if (updateProgress(revealHint(activeProgress, view.day, kind))) {
@@ -851,19 +855,21 @@ export default function App() {
                 onPlay={handlePlayWelcome}
               />
             ) : null}
-            <CalendarGrid
-              progress={activeProgress}
-              config={state.config}
-              access={access}
-              now={now}
-              onOpenDay={handleOpenDay}
-              onOpenSpecial={handleOpenSpecial}
-            />
-            <StarTree
-              progress={activeProgress}
-              pendingReleasedDays={pendingReleasedDays}
-              celebratedDay={celebratedDay}
-            />
+            <div className="home-layout">
+              <StarTree
+                progress={activeProgress}
+                pendingReleasedDays={pendingReleasedDays}
+                celebratedDay={celebratedDay}
+              />
+              <CalendarGrid
+                progress={activeProgress}
+                config={state.config}
+                access={access}
+                now={now}
+                onOpenDay={handleOpenDay}
+                onOpenSpecial={handleOpenSpecial}
+              />
+            </div>
           </>
         )}
       </main>

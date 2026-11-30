@@ -14,10 +14,9 @@ import {
 } from '../src/domain/progress'
 import { TOTAL_MISSIONS } from '../src/domain/types'
 
-test('only a saved child star returns automatically to the calendar', () => {
-  assert.equal(shouldReturnToCalendar(true, false), true)
-  assert.equal(shouldReturnToCalendar(false, false), false, 'a failed write never navigates')
-  assert.equal(shouldReturnToCalendar(true, true), false, 'preview/demo stays isolated')
+test('only a saved reward returns automatically to its calendar', () => {
+  assert.equal(shouldReturnToCalendar(true), true)
+  assert.equal(shouldReturnToCalendar(false), false, 'a failed write never navigates')
   assert.ok(REWARD_RETURN_DELAY_MS >= 1500)
 })
 

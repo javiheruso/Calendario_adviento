@@ -42,6 +42,23 @@ export const FINAL_INTEL_VALUES: FinalIntelValues = {
 /** The only value the child must discover; never rendered before it is solved. */
 export const FINAL_INTEL_HIDDEN_SYMBOL: FinalIntelSymbol = 'reindeer'
 
+export interface FinalIntelEquation {
+  readonly terms: readonly FinalIntelTerm[]
+  readonly result: FinalIntelSymbol
+}
+
+/**
+ * The visual clue for the hidden reindeer value: reindeer + gift = Santa. It
+ * carries no names or numbers; the child reads the illustrations and operators.
+ */
+export const FINAL_INTEL_HIDDEN_EQUATION: FinalIntelEquation = {
+  terms: [
+    { symbol: 'reindeer', sign: 1 },
+    { symbol: 'gift', sign: 1 },
+  ],
+  result: 'santa',
+}
+
 export const FINAL_INTEL_OPERATIONS: readonly FinalIntelOperation[] = [
   {
     id: 'reindeer-sleigh-gift',

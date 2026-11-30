@@ -10,6 +10,8 @@ import {
   type CatchGameState,
 } from '../../domain/games/catchGifts'
 import { AssetGlyph } from '../AssetGlyph'
+import { MissionCompletionAction } from '../MissionCompletionAction'
+import { useMissionCompletion } from '../useMissionCompletion'
 import type { MissionGameProps } from './types'
 
 const KEYBOARD_STEP = 0.07
@@ -33,6 +35,7 @@ function giftAsset(id: number): AssetId {
 export function CatchGiftsGame({ onComplete }: MissionGameProps) {
   const [state, setState] = useState<CatchGameState>(() => createCatchGame())
   const complete = isCatchGameComplete(state)
+  const completion = useMissionCompletion(complete, onComplete)
   const previousCaught = useRef(0)
 
   useEffect(() => {
@@ -159,9 +162,7 @@ export function CatchGiftsGame({ onComplete }: MissionGameProps) {
           <p>
             <strong>¡Has atrapado los quince regalos!</strong>
           </p>
-          <button type="button" className="button button--primary" onClick={onComplete}>
-            Continuar
-          </button>
+          <MissionCompletionAction completion={completion} />
         </div>
       ) : null}
     </div>

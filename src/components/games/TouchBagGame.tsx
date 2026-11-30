@@ -10,6 +10,8 @@ import {
   type TouchBagSlotId,
 } from '../../domain/games/touchBag'
 import { AssetGlyph } from '../AssetGlyph'
+import { MissionCompletionAction } from '../MissionCompletionAction'
+import { useMissionCompletion } from '../useMissionCompletion'
 import type { MissionGameProps } from './types'
 
 const SLOT_LABELS: Readonly<Record<TouchBagSlotId, string>> = {
@@ -29,6 +31,7 @@ export function TouchBagGame({ onComplete }: MissionGameProps) {
   const [state, setState] = useState(createTouchBagState)
   const marked = markedTouchBagHits(state)
   const complete = isTouchBagComplete(state)
+  const completion = useMissionCompletion(complete, onComplete)
 
   return (
     <div className="game game--touch-bag">
@@ -98,9 +101,7 @@ export function TouchBagGame({ onComplete }: MissionGameProps) {
             <strong>¡Tres objetos identificados!</strong> El saco misterioso ya no
             tiene secretos para tus manos.
           </p>
-          <button type="button" className="button button--primary" onClick={onComplete}>
-            Continuar
-          </button>
+          <MissionCompletionAction completion={completion} />
         </div>
       ) : (
         <p className="game__hint">

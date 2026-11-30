@@ -190,7 +190,7 @@ test('recording capability reports missing browser APIs as playable fallbacks', 
   assert.equal(resolveRecordingCapability(true, false), 'no-media-recorder')
 })
 
-test('the six definitive style locutions are declared but inactive', () => {
+test('the six published style locutions resolve by asset key', () => {
   assert.equal(KARAOKE_STYLE_VOICES.length, 6)
   assert.deepEqual(
     KARAOKE_STYLE_VOICES.map((entry) => entry.style),
@@ -198,9 +198,13 @@ test('the six definitive style locutions are declared but inactive', () => {
   )
 
   for (const entry of KARAOKE_STYLE_VOICES) {
-    assert.equal(entry.authorized, false)
+    assert.equal(entry.authorized, true)
     assert.equal(entry.src, null)
     assert.ok(entry.durationSeconds > 0)
+    assert.ok(
+      entry.durationSeconds <= KARAOKE_STYLE_SECONDS,
+      `${entry.style} must fit its 12 s style block`,
+    )
     assert.match(entry.assetKey, /^voice\.trasto\.day07\.estilo0[1-6]$/)
     assert.match(
       karaokeStyleSourceFile(entry.style),

@@ -1,10 +1,14 @@
 import { useState } from 'react'
-import { playAudioAsset } from '../../audio/audioPackBridge'
+import {
+  playAudioAsset,
+  playMissionSlot,
+} from '../../audio/audioPackBridge'
 import { getAsset, type AssetId } from '../../domain/assets'
 import {
   MATH_AID_MESSAGES,
   MATH_CODE_LENGTH,
   MATH_CODE,
+  MATH_HIDDEN_EQUATION,
   MATH_OPERATIONS,
   MATH_SYMBOLS,
   MATH_VALUES,
@@ -21,6 +25,9 @@ import {
   type MathSymbol,
 } from '../../domain/games/mathLock'
 import { AssetGlyph } from '../AssetGlyph'
+import { MathEquation } from './MathEquation'
+import { MissionCompletionAction } from '../MissionCompletionAction'
+import { useMissionCompletion } from '../useMissionCompletion'
 import type { MissionGameProps } from './types'
 
 interface SymbolMeta {
@@ -109,18 +116,32 @@ export function MathLockGame({ onComplete }: MissionGameProps) {
   const [feedback, setFeedback] = useState<string | null>(null)
   const current = currentMathOperation(state)
   const operationsComplete = isMathOperationsComplete(state)
+  const completion = useMissionCompletion(state.unlocked, onComplete)
   const aidMessage = state.aidLevel === 0 ? null : MATH_AID_MESSAGES[state.aidLevel]
 
   function guessHidden(value: number) {
     const next = submitHiddenValue(state, value)
 
     if (next === state) {
+      playAudioAsset('voice.trasto.day14.valor-error')
       setFeedback('Todavía no es ese número. Prueba otra vez sin miedo.')
       return
     }
 
+    playAudioAsset('voice.trasto.day14.valor-correcto')
     setState(next)
     setFeedback('¡Muy bien! La estrella vale 2. Ahora resuelve las operaciones.')
+  }
+
+  function requestAid() {
+    const next = requestMathAid(state)
+
+    if (next === state) {
+      return
+    }
+
+    setState(next)
+    playMissionSlot(14, 'help', next.aidLevel - 1)
   }
 
   function answerOperation(value: number) {
@@ -233,9 +254,12 @@ export function MathLockGame({ onComplete }: MissionGameProps) {
       {!state.hiddenSolved ? (
         <section className="math-step" aria-labelledby="math-hidden-title">
           <h3 id="math-hidden-title">¿Cuánto vale la estrella?</h3>
-          <p className="game__hint">
-            El regalo más la estrella dan el árbol. Toca un número para probar.
-          </p>
+          <MathEquation
+            terms={MATH_HIDDEN_EQUATION.terms}
+            result={MATH_HIDDEN_EQUATION.result}
+            symbols={SYMBOL_META}
+          />
+          <p className="game__hint">Toca un número para probar.</p>
           <DigitPad
             label="Elegir el valor de la estrella"
             disabled={state.hiddenSolved}
@@ -310,7 +334,7 @@ export function MathLockGame({ onComplete }: MissionGameProps) {
           <button
             type="button"
             className="button button--secondary"
-            onClick={() => setState((currentState) => requestMathAid(currentState))}
+            onClick={requestAid}
             disabled={state.aidLevel >= 2}
           >
             Pedir una ayuda
@@ -334,9 +358,7 @@ export function MathLockGame({ onComplete }: MissionGameProps) {
           <p>
             <strong>¡El cofre matemático está abierto!</strong> El código era {MATH_CODE}.
           </p>
-          <button type="button" className="button button--primary" onClick={onComplete}>
-            Continuar
-          </button>
+          <MissionCompletionAction completion={completion} />
         </div>
       ) : null}
     </div>

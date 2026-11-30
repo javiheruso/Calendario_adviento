@@ -12,6 +12,8 @@ import {
 import { formatCountdown } from '../../domain/games/timer'
 import { AssetGlyph } from '../AssetGlyph'
 import { CountdownAnnouncer } from '../CountdownAnnouncer'
+import { MissionCompletionAction } from '../MissionCompletionAction'
+import { useMissionCompletion } from '../useMissionCompletion'
 import type { MissionGameProps } from './types'
 
 const NO_LAUGH_ANNOUNCEMENT_MILESTONES = [10, 0] as const
@@ -26,6 +28,7 @@ export function NoLaughGame({ onComplete }: MissionGameProps) {
   const round = currentNoLaughRound(state)
   const playing = state.phase === 'playing'
   const complete = isNoLaughComplete(state)
+  const completion = useMissionCompletion(complete, onComplete)
 
   useEffect(() => {
     if (!playing) {
@@ -126,9 +129,7 @@ export function NoLaughGame({ onComplete }: MissionGameProps) {
             <strong>¡Las dos rondas están completas!</strong> Hayáis reído o no, la misión
             está superada.
           </p>
-          <button type="button" className="button button--primary" onClick={onComplete}>
-            Continuar
-          </button>
+          <MissionCompletionAction completion={completion} />
         </div>
       ) : null}
 

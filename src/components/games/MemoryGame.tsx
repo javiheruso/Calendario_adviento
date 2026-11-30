@@ -1,4 +1,8 @@
 import { useEffect, useState } from 'react'
+import {
+  playMissionReaction,
+  playMissionSlot,
+} from '../../audio/audioPackBridge'
 import { getAsset, type AssetId } from '../../domain/assets'
 import {
   MEMORY_PAIRS,
@@ -6,9 +10,12 @@ import {
   flipMemoryCard,
   isMemoryComplete,
   matchedMemoryPairs,
+  memoryMatchCue,
   resolveMemoryMismatch,
 } from '../../domain/games/memory'
 import { AssetGlyph } from '../AssetGlyph'
+import { MissionCompletionAction } from '../MissionCompletionAction'
+import { useMissionCompletion } from '../useMissionCompletion'
 import type { MissionGameProps } from './types'
 
 const MEMORY_FACES: readonly AssetId[] = [
@@ -21,10 +28,44 @@ const MEMORY_FACES: readonly AssetId[] = [
 ]
 
 /** Day 2: twelve cards, six pairs, no timer and no attempt limit. */
-export function MemoryGame({ onComplete }: MissionGameProps) {
+export function MemoryGame({ mission, onComplete }: MissionGameProps) {
   const [state, setState] = useState(() => createMemoryState(MEMORY_PAIRS))
   const matched = matchedMemoryPairs(state)
   const complete = isMemoryComplete(state)
+  const completion = useMissionCompletion(complete, onComplete)
+
+  function selectCard(cardId: number) {
+    const next = flipMemoryCard(state, cardId)
+
+    if (next === state) {
+      return
+    }
+
+    const before = matchedMemoryPairs(state)
+    const after = matchedMemoryPairs(next)
+    setState(next)
+
+    if (next.hasMismatch && !state.hasMismatch) {
+      playMissionReaction(mission.day, 'error')
+      return
+    }
+
+    if (after === before) {
+      return
+    }
+
+    // The fifth pair replaces the generic success line; the sixth is the mission
+    // close. The shared single-voice queue prevents stacking either reaction.
+    const cue = memoryMatchCue(after)
+
+    if (cue === 'complete') {
+      playMissionSlot(mission.day, 'complete')
+    } else if (cue === 'last') {
+      playMissionSlot(mission.day, 'last')
+    } else {
+      playMissionReaction(mission.day, 'success')
+    }
+  }
 
   useEffect(() => {
     if (!state.hasMismatch) {
@@ -61,7 +102,7 @@ export function MemoryGame({ onComplete }: MissionGameProps) {
                 className={`memory-card${showFace ? ' memory-card--face' : ''}${
                   card.matched ? ' memory-card--matched' : ''
                 }`}
-                onClick={() => setState((current) => flipMemoryCard(current, card.id))}
+                onClick={() => selectCard(card.id)}
                 disabled={card.matched}
                 aria-pressed={showFace}
                 aria-label={showFace ? getAsset(face).label : 'Carta boca abajo'}
@@ -83,9 +124,7 @@ export function MemoryGame({ onComplete }: MissionGameProps) {
           <p>
             <strong>¡Las seis parejas están encontradas!</strong>
           </p>
-          <button type="button" className="button button--primary" onClick={onComplete}>
-            Continuar
-          </button>
+          <MissionCompletionAction completion={completion} />
         </div>
       ) : null}
     </div>

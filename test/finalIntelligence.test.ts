@@ -4,6 +4,7 @@ import {
   FINAL_INTEL_ANSWERS,
   FINAL_INTEL_CODE,
   FINAL_INTEL_CODE_LENGTH,
+  FINAL_INTEL_HIDDEN_EQUATION,
   FINAL_INTEL_HIDDEN_SYMBOL,
   FINAL_INTEL_OPERATIONS,
   FINAL_INTEL_VALUES,
@@ -84,6 +85,23 @@ test('wrong and incomplete codes keep the input editable', () => {
   const cleared = clearFinalIntelCode(wrong.state)
   assert.equal(cleared.codeInput, '')
   assert.equal(clearFinalIntelCode(cleared), cleared, 'clearing an empty code is stable')
+})
+
+test('the hidden reindeer clue is the visual equation reindeer + gift = Santa', () => {
+  assert.deepEqual(
+    FINAL_INTEL_HIDDEN_EQUATION.terms.map((term) => [term.symbol, term.sign]),
+    [
+      ['reindeer', 1],
+      ['gift', 1],
+    ],
+  )
+  assert.equal(FINAL_INTEL_HIDDEN_EQUATION.result, 'santa')
+
+  const left = FINAL_INTEL_HIDDEN_EQUATION.terms.reduce(
+    (total, term) => total + term.sign * FINAL_INTEL_VALUES[term.symbol],
+    0,
+  )
+  assert.equal(left, FINAL_INTEL_VALUES[FINAL_INTEL_HIDDEN_EQUATION.result])
 })
 
 test('code 64 completes the intelligence crystal', () => {

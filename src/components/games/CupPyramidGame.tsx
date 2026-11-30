@@ -22,6 +22,8 @@ import {
 } from '../../domain/games/timer'
 import { AssetGlyph } from '../AssetGlyph'
 import { CountdownAnnouncer } from '../CountdownAnnouncer'
+import { MissionCompletionAction } from '../MissionCompletionAction'
+import { useMissionCompletion } from '../useMissionCompletion'
 import type { MissionGameProps } from './types'
 
 const CUP_PYRAMID_ANNOUNCEMENT_MILESTONES = [30, 10] as const
@@ -36,6 +38,7 @@ export function CupPyramidGame({ onComplete }: MissionGameProps) {
   const [timer, setTimer] = useState(() => createCountdown(CUP_PYRAMID_TIMER_SECONDS))
   const [timerStarted, setTimerStarted] = useState(false)
   const complete = isCupPyramidComplete(state)
+  const completion = useMissionCompletion(complete, onComplete)
   const nextRow = nextPyramidRowIndex(state)
   const ready = state.phase === 'ready'
 
@@ -211,9 +214,7 @@ export function CupPyramidGame({ onComplete }: MissionGameProps) {
             <strong>¡Manos de duende conseguidas!</strong> El tiempo era solo para
             las risas y no influye en tu éxito.
           </p>
-          <button type="button" className="button button--primary" onClick={onComplete}>
-            Continuar
-          </button>
+          <MissionCompletionAction completion={completion} />
         </div>
       ) : null}
     </div>

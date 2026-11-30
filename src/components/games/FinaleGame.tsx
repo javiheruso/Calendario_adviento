@@ -11,6 +11,11 @@ import {
   type FinalCrystal,
 } from '../../domain/games/finalMission'
 import { AssetGlyph } from '../AssetGlyph'
+import { MissionCompletionAction } from '../MissionCompletionAction'
+import {
+  useMissionCompletion,
+  type MissionCompletionControl,
+} from '../useMissionCompletion'
 import type { MissionGameProps } from './types'
 import { IntelligenceCrystal } from './finale/IntelligenceCrystal'
 import { MagicCrystal } from './finale/MagicCrystal'
@@ -92,7 +97,7 @@ function FinalSleigh() {
   )
 }
 
-function FinalScene({ onContinue }: { onContinue: () => void }) {
+function FinalScene({ completion }: { completion: MissionCompletionControl }) {
   return (
     <section className="finale-scene finale-scene--lit" aria-labelledby="finale-scene-title">
       <FinalSleigh />
@@ -118,9 +123,7 @@ function FinalScene({ onContinue }: { onContinue: () => void }) {
         </span>{' '}
         Un recuerdo más para el álbum familiar.
       </p>
-      <button type="button" className="button button--primary" onClick={onContinue}>
-        Ver la última pista
-      </button>
+      <MissionCompletionAction completion={completion} />
     </section>
   )
 }
@@ -135,6 +138,7 @@ export function FinaleGame({ onComplete }: MissionGameProps) {
   const [mission, setMission] = useState(createFinalMissionState)
   const current = currentFinalCrystal(mission)
   const complete = isFinalMissionComplete(mission)
+  const completion = useMissionCompletion(complete, onComplete)
   const litCount = completedCrystalCount(mission)
 
   useEffect(() => {
@@ -209,7 +213,7 @@ export function FinaleGame({ onComplete }: MissionGameProps) {
         <MagicCrystal onSolved={() => solve('magic')} />
       ) : null}
 
-      {complete ? <FinalScene onContinue={onComplete} /> : null}
+      {complete ? <FinalScene completion={completion} /> : null}
     </div>
   )
 }

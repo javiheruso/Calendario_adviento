@@ -7,6 +7,7 @@ import {
   flipMemoryCard,
   isMemoryComplete,
   matchedMemoryPairs,
+  memoryMatchCue,
   resolveMemoryMismatch,
 } from '../src/domain/games/memory'
 import type { MemoryState } from '../src/domain/games/memory'
@@ -83,6 +84,15 @@ test('flipping the same card twice and repeating a resolved flip is ignored', ()
 
   const resolved = resolveMemoryMismatch(facedUp)
   assert.equal(resolveMemoryMismatch(resolved), resolved)
+})
+
+test('the fifth pair speaks the last-pair line and the sixth closes the mission', () => {
+  assert.equal(memoryMatchCue(0), 'success')
+  assert.equal(memoryMatchCue(1), 'success')
+  assert.equal(memoryMatchCue(4), 'success')
+  assert.equal(memoryMatchCue(5), 'last')
+  assert.equal(memoryMatchCue(6), 'complete')
+  assert.equal(memoryMatchCue(7), 'complete')
 })
 
 test('the memory mission completes only with all six pairs', () => {

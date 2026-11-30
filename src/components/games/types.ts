@@ -10,7 +10,9 @@ import type { MissionDefinition } from '../../domain/types'
  *
  * A game owns its rules and calls `onComplete` only after its own success
  * condition is met. The mission panel then opens the existing hint and
- * gift/star flow; the game never writes progress directly.
+ * gift/star flow; the game never writes progress directly. Returning `false`
+ * means the completion could not be persisted, so the shared auto-advance
+ * control can keep an honest retry available.
  */
 export interface MissionGameProps {
   readonly mission: MissionDefinition
@@ -24,7 +26,7 @@ export interface MissionGameProps {
    * (day 7 instrumental) apply the same master volume and mute rules.
    */
   readonly audioPreferences?: AudioPreferences
-  readonly onComplete: () => void
+  readonly onComplete: () => boolean | void
   /** Optional album writer for games that can record media (currently day 7). */
   readonly onSaveRecording?: (
     input: SaveRecordingToAlbumInput,

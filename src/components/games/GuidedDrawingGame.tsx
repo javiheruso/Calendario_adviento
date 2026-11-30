@@ -1,4 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import {
+  playMissionSlot,
+  stopMissionVoice,
+} from '../../audio/audioPackBridge'
 import { getAsset } from '../../domain/assets'
 import {
   GUIDED_DRAWING_EXTENSION_SECONDS,
@@ -15,6 +19,8 @@ import {
   tickGuidedDrawing,
 } from '../../domain/games/guidedDrawing'
 import { AssetGlyph } from '../AssetGlyph'
+import { MissionCompletionAction } from '../MissionCompletionAction'
+import { useMissionCompletion } from '../useMissionCompletion'
 import type { MissionGameProps } from './types'
 
 /**
@@ -22,10 +28,15 @@ import type { MissionGameProps } from './types'
  * script. The family can repeat or extend a step, and the manual finish button
  * works at any time, so the timer never blocks success.
  */
-export function GuidedDrawingGame({ onComplete }: MissionGameProps) {
+export function GuidedDrawingGame({ mission, onComplete }: MissionGameProps) {
   const [state, setState] = useState(createGuidedDrawingState)
+  // Bumped by start, repeat and restart so the same step can speak again while
+  // a natural tick only speaks when the step index changes.
+  const [voiceRun, setVoiceRun] = useState(0)
+  const playedCueRef = useRef<string | null>(null)
   const step = currentGuidedDrawingStep(state)
   const complete = isGuidedDrawingComplete(state)
+  const completion = useMissionCompletion(complete, onComplete)
 
   useEffect(() => {
     if (!state.running) {
@@ -38,6 +49,64 @@ export function GuidedDrawingGame({ onComplete }: MissionGameProps) {
 
     return () => window.clearTimeout(timerId)
   }, [state])
+
+  // Each approved 0/5/15/25/35/45/55/65 step owns one `pasoNN` locution. The
+  // cue fires on start, on a natural step change, and when the family repeats,
+  // resumes or restarts; extending time never repeats it. Pausing does not
+  // queue a new locution because `running` is false.
+  useEffect(() => {
+    if (!state.running || complete) {
+      return
+    }
+
+    const cueKey = `${voiceRun}:${state.stepIndex}`
+
+    if (playedCueRef.current === cueKey) {
+      return
+    }
+
+    playedCueRef.current = cueKey
+    playMissionSlot(mission.day, 'step', state.stepIndex)
+  }, [state.running, state.stepIndex, voiceRun, complete, mission.day])
+
+  function handleStart() {
+    const next = startGuidedDrawing(state)
+
+    if (next === state) {
+      return
+    }
+
+    setState(next)
+    setVoiceRun((run) => run + 1)
+  }
+
+  function handlePause() {
+    stopMissionVoice()
+    setState((current) => pauseGuidedDrawing(current))
+  }
+
+  function handleRepeat() {
+    const next = repeatGuidedDrawingStep(state)
+
+    if (next === state) {
+      return
+    }
+
+    stopMissionVoice()
+    setState(next)
+    setVoiceRun((run) => run + 1)
+  }
+
+  function handleReset() {
+    stopMissionVoice()
+    setState(resetGuidedDrawing())
+    setVoiceRun((run) => run + 1)
+  }
+
+  function handleFinish() {
+    stopMissionVoice()
+    setState((current) => finishGuidedDrawing(current))
+  }
 
   return (
     <div className="game game--drawing">
@@ -54,7 +123,7 @@ export function GuidedDrawingGame({ onComplete }: MissionGameProps) {
               <button
                 type="button"
                 className="button button--primary"
-                onClick={() => setState((current) => startGuidedDrawing(current))}
+                onClick={handleStart}
                 disabled={state.scriptComplete}
               >
                 Comenzar el guion
@@ -63,7 +132,7 @@ export function GuidedDrawingGame({ onComplete }: MissionGameProps) {
               <button
                 type="button"
                 className="button button--secondary"
-                onClick={() => setState((current) => pauseGuidedDrawing(current))}
+                onClick={handlePause}
               >
                 Pausar
               </button>
@@ -71,7 +140,7 @@ export function GuidedDrawingGame({ onComplete }: MissionGameProps) {
             <button
               type="button"
               className="button button--secondary"
-              onClick={() => setState((current) => repeatGuidedDrawingStep(current))}
+              onClick={handleRepeat}
             >
               Repetir indicación
             </button>
@@ -85,7 +154,7 @@ export function GuidedDrawingGame({ onComplete }: MissionGameProps) {
             <button
               type="button"
               className="button button--secondary"
-              onClick={() => setState(resetGuidedDrawing())}
+              onClick={handleReset}
             >
               Reiniciar guion
             </button>
@@ -114,7 +183,7 @@ export function GuidedDrawingGame({ onComplete }: MissionGameProps) {
         <button
           type="button"
           className="button button--primary drawing-finish"
-          onClick={() => setState((current) => finishGuidedDrawing(current))}
+          onClick={handleFinish}
         >
           <span aria-hidden="true">
             <AssetGlyph asset={getAsset('game.drawing.pencil')} label={false} />
@@ -127,9 +196,7 @@ export function GuidedDrawingGame({ onComplete }: MissionGameProps) {
             <strong>¡Tu reno imposible está terminado!</strong> Ahora sí puedes abrir los
             ojos y enseñarlo.
           </p>
-          <button type="button" className="button button--primary" onClick={onComplete}>
-            Continuar
-          </button>
+          <MissionCompletionAction completion={completion} />
         </div>
       )}
     </div>

@@ -6,6 +6,11 @@ import {
   useState,
   type ChangeEvent,
 } from 'react'
+import {
+  onVoiceActivity,
+  playMissionSlot,
+  stopMusic,
+} from '../../audio/audioPackBridge'
 import type { AlbumMediaMetadata } from '../../domain/album'
 import { getAsset, type AssetId } from '../../domain/assets'
 import {
@@ -22,10 +27,10 @@ import {
   karaokeSnapshot,
   karaokeSongSeconds,
   karaokeStateAtSongSeconds,
-  karaokeStyleVoice,
   karaokeTimingSongSeconds,
   resetKaraoke,
   startKaraoke,
+  type KaraokePhase,
   type KaraokeTiming,
   type KaraokeState,
   type KaraokeStyleId,
@@ -42,6 +47,8 @@ import { loadKaraokeTiming } from '../../storage/karaokeTiming'
 import { albumErrorMessage } from '../albumMessages'
 import { AssetGlyph } from '../AssetGlyph'
 import { CountdownAnnouncer } from '../CountdownAnnouncer'
+import { MissionCompletionAction } from '../MissionCompletionAction'
+import { useMissionCompletion } from '../useMissionCompletion'
 import type { MissionGameProps } from './types'
 
 const STYLE_ASSETS: Readonly<Record<KaraokeStyleId, AssetId>> = {
@@ -136,6 +143,7 @@ export function KaraokeGame({
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [saveError, setSaveError] = useState<string | null>(null)
   const [savedMedia, setSavedMedia] = useState<AlbumMediaMetadata | null>(null)
+  const [styleVoiceActive, setStyleVoiceActive] = useState(false)
 
   const mountedRef = useRef(true)
   const cameraRequestRef = useRef(0)
@@ -149,10 +157,19 @@ export function KaraokeGame({
   const instrumentalUrlRef = useRef<string | null>(null)
   const instrumentalStartedRef = useRef(false)
   const stateRef = useRef(state)
+  const previousPhaseRef = useRef<KaraokePhase>('ready')
+  const styleCueRef = useRef<KaraokeStyleId | null>(null)
 
   const songLength = karaokeTimingSongSeconds(timing)
   const snapshot = karaokeSnapshot(state, timing)
   const complete = isKaraokeComplete(state, timing)
+  // A requested clip must finish before the automatic return; an existing clip
+  // keeps the explicit family action (preview, save, download) available.
+  const awaitingRecording =
+    wantRecording && !recordingUrl && recorderState === 'recording'
+  const completion = useMissionCompletion(complete, onComplete, {
+    enabled: !awaitingRecording && !recordingUrl,
+  })
   // Refs keep the async getUserMedia continuation honest even before React
   // commits the effect that releases the preview at the end of the song. A
   // layout effect updates them synchronously with the commit, before a pending
@@ -160,16 +177,11 @@ export function KaraokeGame({
   const completeRef = useRef(complete)
   const cameraEnabledRef = useRef(cameraEnabled)
   const sessionActive = state.started && !complete
-  // The six definitive style locutions are still unauthorized, so the ducking
-  // seam is wired but dormant: music only drops when an authorized voice is
-  // actually active, never merely because a style block changed.
-  const activeStyleVoice = snapshot.style
-    ? karaokeStyleVoice(snapshot.style.id)
-    : undefined
-  const interventionActive =
-    activeStyleVoice !== undefined && activeStyleVoice.authorized
+  // The instrumental is separate from the shared manager, so it ducks from the
+  // manager's real voice-source activity: only while a locution is actually
+  // sounding, never merely because a style block changed or a voice is queued.
   const instrumentalGain = resolveAudioMix(audioPreferences, {
-    voiceActive: interventionActive,
+    voiceActive: styleVoiceActive,
   }).music
   const controlsLocked = sessionActive
   const capability = resolveRecordingCapability(
@@ -204,6 +216,65 @@ export function KaraokeGame({
     cameraEnabledRef.current = cameraEnabled
     stateRef.current = state
   }, [complete, cameraEnabled, state])
+
+  // The karaoke owns its stage: calendar/mission background music is stopped on
+  // entry and again on exit. The day 7 music surface is exempt, so the shell
+  // cannot restart mission music behind the karaoke base.
+  useEffect(() => {
+    stopMusic()
+
+    return () => {
+      stopMusic()
+    }
+  }, [])
+
+  // Duck the instrumental from the real voice source, not from a style block.
+  useEffect(() => {
+    return onVoiceActivity(setStyleVoiceActive)
+  }, [])
+
+  // The definitive countdown locution fires once per countdown. A repeat goes
+  // through the ready phase, which also clears the style cue tracker.
+  useEffect(() => {
+    const phase = snapshot.phase
+
+    if (phase === previousPhaseRef.current) {
+      return
+    }
+
+    previousPhaseRef.current = phase
+
+    if (phase === 'countdown') {
+      playMissionSlot(mission.day, 'timer', 0)
+    }
+
+    if (phase === 'ready') {
+      styleCueRef.current = null
+    }
+  }, [snapshot.phase, mission.day])
+
+  // Each of the six style blocks owns one published `estiloNN` locution. The
+  // cue fires only when the active style changes, so ticks never stack voices.
+  useEffect(() => {
+    if (snapshot.phase !== 'singing') {
+      return
+    }
+
+    const style = snapshot.style
+
+    if (!style || styleCueRef.current === style.id) {
+      return
+    }
+
+    const index = KARAOKE_STYLES.findIndex((entry) => entry.id === style.id)
+
+    if (index < 0) {
+      return
+    }
+
+    styleCueRef.current = style.id
+    playMissionSlot(mission.day, 'style', index)
+  }, [snapshot.phase, snapshot.style, mission.day])
 
   const clearRecordingResult = useCallback(() => {
     if (recordingUrlRef.current) {
@@ -1076,9 +1147,13 @@ export function KaraokeGame({
               <strong>¡Villancico terminado!</strong> Has cantado los seis estilos y has
               llegado al final. No hay penalización: si algo salió raro, puedes repetirlo.
             </p>
-            <button type="button" className="button button--primary" onClick={onComplete}>
-              Continuar
-            </button>
+            {recordingUrl ? (
+              <button type="button" className="button button--primary" onClick={onComplete}>
+                Continuar
+              </button>
+            ) : (
+              <MissionCompletionAction completion={completion} />
+            )}
           </div>
 
           {recordingUrl ? (

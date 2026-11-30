@@ -18,6 +18,8 @@ import {
   type MazeDirection,
 } from '../../domain/games/reindeerMaze'
 import { AssetGlyph } from '../AssetGlyph'
+import { MissionCompletionAction } from '../MissionCompletionAction'
+import { useMissionCompletion } from '../useMissionCompletion'
 import type { MissionGameProps } from './types'
 
 const DIRECTIONS: readonly { direction: MazeDirection; label: string; glyph: string }[] = [
@@ -69,6 +71,7 @@ export function ReindeerMazeGame({ onComplete }: MissionGameProps) {
   const [feedback, setFeedback] = useState<string | null>(null)
   const previousCollectedRef = useRef(0)
   const complete = isReindeerMazeComplete(state)
+  const completion = useMissionCompletion(complete, onComplete)
   const atStable = isAtStable(state)
   const remaining = carrotsRemaining(state)
   const maze = REINDEER_MAZE
@@ -332,9 +335,7 @@ export function ReindeerMazeGame({ onComplete }: MissionGameProps) {
           <p>
             <strong>¡Rodolfo está en el establo con sus tres zanahorias!</strong>
           </p>
-          <button type="button" className="button button--primary" onClick={onComplete}>
-            Continuar
-          </button>
+          <MissionCompletionAction completion={completion} />
         </div>
       ) : null}
     </div>

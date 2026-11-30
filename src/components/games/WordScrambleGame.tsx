@@ -10,6 +10,8 @@ import {
 } from '../../domain/games/wordScramble'
 import { AssetGlyph } from '../AssetGlyph'
 import { useAutoAdvance } from '../useAutoAdvance'
+import { MissionCompletionAction } from '../MissionCompletionAction'
+import { useMissionCompletion } from '../useMissionCompletion'
 import type { MissionGameProps } from './types'
 
 const WORD_CLUES: Readonly<Record<string, AssetId>> = {
@@ -41,6 +43,8 @@ export function WordScrambleGame({ onComplete }: MissionGameProps) {
 
   const solved = isRoundSolved(round)
   const lastRound = roundIndex === rounds.length - 1
+  const complete = lastRound && solved
+  const completion = useMissionCompletion(complete, onComplete)
   const clue = clueFor(round.word)
   const allSlotsFilled = round.slots.every((slot) => slot !== null)
   const placed = new Set(round.slots.filter((tileId): tileId is string => tileId !== null))
@@ -57,8 +61,8 @@ export function WordScrambleGame({ onComplete }: MissionGameProps) {
 
     advancingRef.current = true
 
+    // The final word is completed by the shared mission-completion control.
     if (lastRound) {
-      onComplete()
       return
     }
 
@@ -154,9 +158,7 @@ export function WordScrambleGame({ onComplete }: MissionGameProps) {
             <strong>¡Palabra resuelta: {round.word}!</strong>{' '}
             {lastRound ? 'Misión completada.' : 'Siguiente palabra en un momento…'}
           </p>
-          <button type="button" className="button button--primary" onClick={goToNextWord}>
-            {lastRound ? 'Continuar' : 'Siguiente palabra'}
-          </button>
+          <MissionCompletionAction completion={completion} />
         </div>
       ) : null}
     </div>

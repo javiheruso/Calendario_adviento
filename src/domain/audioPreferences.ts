@@ -87,6 +87,13 @@ export function normalizeAudioPreferences(value: unknown): AudioPreferences {
   }
 }
 
+/** Whether the child would hear a locution with these preferences. */
+export function isVoiceAudible(
+  preferences: Pick<AudioPreferences, 'muted' | 'voice'>,
+): boolean {
+  return preferences.voice && !preferences.muted
+}
+
 /**
  * Resolves the gain for each channel. Music is ducked only when a voice is
  * actually audible: a disabled voice channel or a muted master volume must not

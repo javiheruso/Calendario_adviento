@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from 'react'
 import type { MissionDay } from '../domain/types'
 import { audioManager } from './audioManager'
+import { missionAudioScope } from './missionScope'
 
 interface MissionAudioScopeProps {
   day: MissionDay
@@ -15,7 +16,7 @@ interface MissionAudioScopeProps {
  */
 export function MissionAudioScope({ day, children }: MissionAudioScopeProps) {
   useEffect(() => {
-    const scope = `mission:${day}`
+    const scope = missionAudioScope(day)
     audioManager.enterScope(scope)
 
     return () => {

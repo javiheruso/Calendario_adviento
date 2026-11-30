@@ -34,18 +34,33 @@ function playEvent(
   event: MissionAudioEvent,
   day: number,
   options: LocalCueSelectionOptions = {},
+  scope?: string,
 ): boolean {
-  return audioPackRuntime.playEvent(event, day, options)
+  return audioPackRuntime.playEvent(event, day, options, scope)
 }
 
-/** Mission intro. No synthesized fallback exists for spoken narration. */
-export function playMissionIntro(day: number): void {
-  playEvent('mission.intro', day)
+/**
+ * Mission intro. No synthesized fallback exists for spoken narration.
+ *
+ * The optional scope lets the mission panel start the intro before the scope
+ * effect runs, so leaving the mission always releases a pending intro. The
+ * return value tells the caller whether a published intro cue exists.
+ */
+export function playMissionIntro(day: number, scope?: string): boolean {
+  return playEvent('mission.intro', day, {}, scope)
 }
 
-/** Hint locution, specific to the day and falling back to the common cue. */
+/** Gift-clue locution, specific to the day and falling back to the common cue. */
 export function playMissionHint(day: number): void {
   playEvent('mission.hint', day)
+}
+
+/**
+ * In-game help locution (zone hint, model view). It never borrows the gift
+ * clue, so asking for help cannot reveal a hiding place.
+ */
+export function playMissionHelp(day: number): void {
+  playEvent('mission.help', day)
 }
 
 /** Round feedback for game hooks. No synthesized fallback for voice. */
@@ -202,4 +217,26 @@ export function resumeMusic(): void {
 /** Fires when the active and queued locutions have both ended. */
 export function onVoiceIdle(listener: () => void): () => void {
   return audioManager.onVoiceIdle(listener)
+}
+
+/** Milliseconds covered by the active and queued declared locutions. */
+export function voiceBusyMs(): number {
+  return audioManager.voiceBusyMs()
+}
+
+/** True while a locution is active or queued. */
+export function hasVoice(): boolean {
+  return audioManager.hasVoice()
+}
+
+/** Fires when an audible voice source starts or ends. */
+export function onVoiceActivity(
+  listener: (active: boolean) => void,
+): () => void {
+  return audioManager.onVoiceActivity(listener)
+}
+
+/** Stops the active and queued locutions without touching music or effects. */
+export function stopMissionVoice(): void {
+  audioManager.stopVoice()
 }

@@ -20,6 +20,8 @@ import {
 } from '../../domain/games/timer'
 import { AssetGlyph } from '../AssetGlyph'
 import { CountdownAnnouncer } from '../CountdownAnnouncer'
+import { MissionCompletionAction } from '../MissionCompletionAction'
+import { useMissionCompletion } from '../useMissionCompletion'
 import type { MissionGameProps } from './types'
 
 interface SockMeta {
@@ -48,6 +50,7 @@ export function SockPairsGame({ onComplete }: MissionGameProps) {
   const [timerStarted, setTimerStarted] = useState(false)
   const matched = matchedSockPairs(state)
   const complete = isSockComplete(state)
+  const completion = useMissionCompletion(complete, onComplete)
 
   useEffect(() => {
     if (!state.hasMismatch) {
@@ -185,9 +188,7 @@ export function SockPairsGame({ onComplete }: MissionGameProps) {
             <strong>¡Cinco parejas encontradas!</strong> El cronómetro se detiene y no
             influye en tu éxito.
           </p>
-          <button type="button" className="button button--primary" onClick={onComplete}>
-            Continuar
-          </button>
+          <MissionCompletionAction completion={completion} />
         </div>
       ) : null}
     </div>

@@ -11,6 +11,8 @@ import {
   revealCharadeAnimal,
 } from '../../domain/games/charades'
 import { AssetGlyph } from '../AssetGlyph'
+import { MissionCompletionAction } from '../MissionCompletionAction'
+import { useMissionCompletion } from '../useMissionCompletion'
 import type { MissionGameProps } from './types'
 
 const ANIMAL_ASSETS: Readonly<Record<string, AssetId>> = {
@@ -46,6 +48,7 @@ export function CharadesGame({ onComplete }: MissionGameProps) {
   const [feedback, setFeedback] = useState<string | null>(null)
   const animal = currentCharadeAnimal(state)
   const complete = isCharadesComplete(state)
+  const completion = useMissionCompletion(complete, onComplete)
   const visible = state.animalVisible
   const canConfirm = canConfirmCharadeHit(state)
 
@@ -190,9 +193,7 @@ export function CharadesGame({ onComplete }: MissionGameProps) {
             <strong>¡Tres animales adivinados!</strong> El duende silencioso está
             orgulloso: la mímica ha funcionado sin una sola palabra.
           </p>
-          <button type="button" className="button button--primary" onClick={onComplete}>
-            Continuar
-          </button>
+          <MissionCompletionAction completion={completion} />
         </div>
       ) : null}
     </div>

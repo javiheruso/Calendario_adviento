@@ -41,7 +41,7 @@ registra el mapeo, la integración publicada y los límites que quedan abiertos.
 | `AUDIO_CATALOG` de respaldo | Sigue en `tones`/`silent`; no duplica las 236 entradas `file` |
 | `asset_key` con evento resuelto | **229 de 236** (`src/domain/audioPackBoundary.ts`) |
 | `asset_key` explícitamente sin evento | **7 de 236**, con motivo tipado |
-| Eventos cableados | Bienvenida explícita, introducción, pista, reacción, cierre, regalo, puerta, campanas, música/pasos de juego, cristales del día 24, música de calendario/misión/misterio/celebración y los seis momentos del especial del día 25 |
+| Eventos cableados | Bienvenida explícita, introducción con bloqueo real del juego, pista de regalo, ayuda de juego separada, reacción, cierre, regalo, puerta, campanas, reacciones de los días 2/6, pasos del día 11, cuenta atrás y estilos del día 7, música/pasos de juego, cristales del día 24, música de calendario/misión/misterio/celebración y los seis momentos del especial del día 25 |
 | Aprobación por ítem en el manifiesto | 17 + 6 = 23 de 236; el resto sigue como propuesta o sin estado. La publicación no convierte esas filas en aprobadas |
 | Autorización de publicación | **Decisión del propietario**; revisión contractual y de licencia aún pendiente |
 | Datos privados publicados | **Ninguno**: sin ZIP, manifiesto, README, hashes, fotos personales, grabaciones familiares, ubicaciones de regalos ni PIN |
@@ -76,7 +76,7 @@ Decisiones aplicadas:
 | D3 | Bienvenida integrada tras interacción explícita; el día 25 tiene seis eventos propios |
 | D4 | Namespace nuevo basado en `asset_key`; el catálogo sintético de respaldo no cambia |
 | D5 | Día 07 se considera promoción del operador |
-| D6 | Locución del día 07 publicada; base instrumental y letra siguen `authorized: false` |
+| D6 | Locución del día 07 publicada; cuenta atrás y seis estilos publicados y activos por `asset_key`; base instrumental y letra siguen `authorized: false` |
 | D7 | `music.celebration` suena al completar las 24 estrellas; `effect.celebration` se mantiene por regalo |
 | D8 | `music.ambient` en calendario, `music.mission` en misiones normales y `music.mystery` en el conjunto de misterio; `music.dance` y `music.finale` conservan sus acuerdos |
 | D9 | Específica del día primero; comunes solo como respaldo |
@@ -232,7 +232,7 @@ del proveedor:
 | D3 | Bienvenida integrada en la vista principal tras interacción explícita; el día 25 tiene seis eventos propios | `WELCOME_AUDIO_KEY`; `SPECIAL_AUDIO_KEYS` |
 | D4 | Namespace nuevo basado en `asset_key`; el catálogo de producción no cambia | `src/domain/audioPackBoundary.ts` |
 | D5 | Día 07 se considera promoción del operador | manifiesto + review |
-| D6 | Locución del día 07 audible; base y letra siguen `authorized: false` | `KARAOKE_CONTENT_CONFIG` |
+| D6 | Locución del día 07, cuenta atrás y seis estilos audibles por `asset_key`; base y letra siguen `authorized: false` | `KARAOKE_CONTENT_CONFIG`, `KARAOKE_STYLE_VOICES` |
 | D7 | `music.celebration` suena al completar las 24 estrellas; `effect.celebration` se mantiene por regalo | `MUSIC_SURFACE_KEYS`, `playGiftConfirmed` |
 | D8 | `music.ambient` en calendario, `music.mission` en misiones normales y `music.mystery` en el conjunto de misterio; `music.dance` y `music.finale` conservan sus acuerdos | `App.tsx`, `resolveMissionMusicSurface` |
 | D9 | Específica del día primero; comunes solo como respaldo de acierto/error/pista/regalo | `resolveMissionCueKey` |

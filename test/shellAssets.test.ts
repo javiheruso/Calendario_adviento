@@ -24,7 +24,6 @@ const REQUIRED_SHELL_ASSETS: Readonly<Record<string, readonly string[]>> = {
     'ui.background.workshop.vertical',
   ],
   'components/CalendarGrid.tsx': [
-    'ui.frame.calendar',
     'ui.door.closed',
     'ui.door.open',
   ],
@@ -113,12 +112,13 @@ test('the shell artwork is visible instead of hidden by faint CSS layers', () =>
   for (const selector of [
     '.app__backdrop-img',
     '.app__logo-image',
-    '.calendar__banner-image',
+    '.home-layout',
     '.door__art',
     '.tree__scene-image',
     '.mission__banner-image',
     '.mission__narrative-art',
     '.album-hero__image',
+    '.star--celebrating',
   ]) {
     assert.ok(css.includes(selector), `index.css must style ${selector}`)
   }

@@ -17,6 +17,7 @@ import {
   tickGuidedDrawing,
   type GuidedDrawingState,
 } from '../src/domain/games/guidedDrawing'
+import { PUBLISHED_AUDIO_ASSETS } from '../src/domain/publishedAudioAssets'
 
 function tickMany(state: GuidedDrawingState, count: number): GuidedDrawingState {
   let next = state
@@ -105,6 +106,19 @@ test('the full script ends after the last approved step without failing', () => 
   assert.equal(state.scriptComplete, true)
   assert.equal(state.stepIndex, GUIDED_DRAWING_STEPS.length - 1)
   assert.equal(state.finished, false)
+})
+
+test('every published step locution fits its own drawing window', () => {
+  GUIDED_DRAWING_STEPS.forEach((step, index) => {
+    const key = `voice.trasto.day11.paso${String(index + 1).padStart(2, '0')}`
+    const asset = PUBLISHED_AUDIO_ASSETS.find((entry) => entry.key === key)
+
+    assert.ok(asset, key)
+    assert.ok(
+      asset.durationSeconds <= guidedDrawingStepDuration(index),
+      `${key} (${asset.durationSeconds}s) must fit the ${guidedDrawingStepDuration(index)}s step at ${step.atSeconds}s`,
+    )
+  })
 })
 
 test('manual completion works at any time and stops the timer', () => {

@@ -16,6 +16,8 @@ import {
 } from '../../audio/audioPackBridge'
 import { getAsset, type AssetId } from '../../domain/assets'
 import { cameraConstraints } from '../../domain/camera'
+import { MissionCompletionAction } from '../MissionCompletionAction'
+import { useMissionCompletion } from '../useMissionCompletion'
 import {
   DANCE_CUES,
   DANCE_MUSIC_END_SECONDS,
@@ -117,6 +119,13 @@ export function DanceGame({
 
   const snapshot = danceSnapshot(state)
   const complete = isDanceComplete(state)
+  // A requested clip must finish before the automatic return; an existing clip
+  // keeps the explicit family action (preview, save, download) available.
+  const awaitingRecording =
+    wantRecording && !recordingUrl && recorderState === 'recording'
+  const completion = useMissionCompletion(complete, onComplete, {
+    enabled: !awaitingRecording && !recordingUrl,
+  })
   const activeCue = snapshot.activeCue
   const nextCue = nextCueAfter(snapshot.musicSeconds)
 
@@ -827,9 +836,13 @@ export function DanceGame({
               Duración total: {DANCE_TOTAL_SECONDS} s, incluida la cuenta atrás y la
               celebración.
             </p>
-            <button type="button" className="button button--primary" onClick={onComplete}>
-              Continuar
-            </button>
+            {recordingUrl ? (
+              <button type="button" className="button button--primary" onClick={onComplete}>
+                Continuar
+              </button>
+            ) : (
+              <MissionCompletionAction completion={completion} />
+            )}
           </div>
 
           {recordingUrl ? (

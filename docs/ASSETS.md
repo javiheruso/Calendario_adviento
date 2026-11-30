@@ -17,7 +17,7 @@ The definitive WebP set extracted from `recursos/Trasto_recursos_web.zip` into `
 | Lazy by default | `AssetGlyph` renders `loading="lazy"` and `decoding="async"`. |
 | Eager only when needed | The header logo, the calendar/mission banners, a current mission scene and the five day 21 phase images pass `priority`, which sets `loading="eager"` and `fetchPriority="high"`. The five phase files are small and belong to the open mission. |
 | No whole-folder preload | The 120-file / 41 MB folder is never requested on first paint; shared icons and doors stream in as they render. |
-| Shell final art | The header logo, page backdrop, calendar banner, both door states, star tree, mission hero frame and album book render from final images at full strength; only small UI cue glyphs stay at glyph size. |
+| Shell final art | The header logo, page backdrop, both door states, star tree, mission hero frame and album book render from final images at full strength; only small UI cue glyphs stay at glyph size. |
 | Mission hero | `00_comunes/interfaz/marco_general.webp` is the mission hero container, not an empty banner: it holds the day, title, brief and main illustration, and Trasto overlaps its lower edge. It keeps the 3:2 source ratio. |
 | Star tree overlay | `00_comunes/interfaz/arbol_estrellas.webp` is a relative 2:3 container. `src/domain/starTreeLayout.ts` places 24 star images at percentage centres, so the layout scales on mobile and desktop; there is no separate horizontal row. Day 24 owns the tip position and uses a larger percentage size. Each star stacks the off and on final images so the reward can cross-fade and pop. |
 | Wooden letters | Day 8 no longer stretches `game.word.board` as a background. Each letter and slot is an individual CSS wooden tile; the clue image is the protagonist. |
@@ -29,7 +29,7 @@ The definitive WebP set extracted from `recursos/Trasto_recursos_web.zip` into `
 | Check | Command / method | Result |
 |-------|------------------|--------|
 | Catalog file existence | `npm test` → `test/assets.test.ts` | Every `kind: 'image'` entry resolves to a non-empty file under `public/`. |
-| Primary shell references | `npm test` → `test/shellAssets.test.ts` | The header logo, backdrop, calendar banner, door states, star tree, mission banner, album book and the day 25 physical templates reference non-provisional final images, and no faint frame layer hides them. |
+| Primary shell references | `npm test` → `test/shellAssets.test.ts` | The header logo, backdrop, door states, star tree, mission banner, album book and the day 25 physical templates reference non-provisional final images, and no faint frame layer hides them. |
 | Built output and Pages base | `npm run verify:pages -- Calendario_adviento` | 357 URLs served; 117 catalog images and 236 final MP3 files present in `dist/` and resolved under `/Calendario_adviento/`; the production bundle still references the 11 primary shell artwork filenames, contains the 236 audio files and publishes no ZIP, manifest or README. |
 | Format and dimensions | `file` + `ffprobe` on every final file | 120 final files: 111 with alpha (`yuva420p`/`argb`), 9 without alpha (`yuv420p`). No missing or zero-byte catalog files. |
 | Hotspot alignment, day 6 | Cropped each measured rectangle from `taller_A` and `taller_B` with `ffmpeg`, reviewed side by side | The seven regions contain the intended change in both images. |

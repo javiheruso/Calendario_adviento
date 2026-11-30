@@ -7,6 +7,8 @@ import {
   isJigsawSolved,
   swapJigsawTiles,
 } from '../../domain/games/jigsaw'
+import { MissionCompletionAction } from '../MissionCompletionAction'
+import { useMissionCompletion } from '../useMissionCompletion'
 import type { MissionGameProps } from './types'
 
 const PORTRAIT = getAsset('game.jigsaw.portrait')
@@ -36,6 +38,7 @@ export function JigsawGame({ onComplete }: MissionGameProps) {
   const [dragFrom, setDragFrom] = useState<number | null>(null)
   const [showModel, setShowModel] = useState(false)
   const solved = isJigsawSolved(board)
+  const completion = useMissionCompletion(solved, onComplete)
 
   function swap(first: number, second: number) {
     setBoard((current) => swapJigsawTiles(current, first, second))
@@ -136,9 +139,7 @@ export function JigsawGame({ onComplete }: MissionGameProps) {
           <p>
             <strong>¡El cuadro está reconstruido!</strong>
           </p>
-          <button type="button" className="button button--primary" onClick={onComplete}>
-            Continuar
-          </button>
+          <MissionCompletionAction completion={completion} />
         </div>
       ) : null}
     </div>

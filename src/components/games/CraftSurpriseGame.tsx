@@ -10,6 +10,8 @@ import {
   type CraftSurpriseKind,
 } from '../../domain/games/craftSurprise'
 import { AssetGlyph } from '../AssetGlyph'
+import { MissionCompletionAction } from '../MissionCompletionAction'
+import { useMissionCompletion } from '../useMissionCompletion'
 import type { MissionGameProps } from './types'
 
 const CRAFT_ASSETS: Readonly<Record<CraftSurpriseKind, AssetId>> = {
@@ -27,6 +29,7 @@ export function CraftSurpriseGame({ onComplete }: MissionGameProps) {
   const [state, setState] = useState(createCraftSurpriseState)
   const selected = selectedCraftOption(state)
   const complete = isCraftSurpriseComplete(state)
+  const completion = useMissionCompletion(complete, onComplete)
 
   return (
     <div className="game game--craft">
@@ -109,9 +112,7 @@ export function CraftSurpriseGame({ onComplete }: MissionGameProps) {
               sorpresa hasta la noche más mágica del año. ¡Gracias por pensar en él!
             </span>
           </p>
-          <button type="button" className="button button--primary" onClick={onComplete}>
-            Continuar
-          </button>
+          <MissionCompletionAction completion={completion} />
         </div>
       ) : null}
     </div>

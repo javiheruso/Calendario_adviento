@@ -139,6 +139,21 @@ export function isSpotDifferenceComplete(state: SpotDifferenceState): boolean {
   return foundSpotCount(state) === SPOT_DIFFERENCE_COUNT
 }
 
+/** Voice moment for a newly found change. Six found means one remains. */
+export type SpotDifferenceCue = 'success' | 'last' | 'complete'
+
+export function spotDifferenceCue(foundCount: number): SpotDifferenceCue {
+  if (foundCount >= SPOT_DIFFERENCE_COUNT) {
+    return 'complete'
+  }
+
+  if (foundCount === SPOT_DIFFERENCE_COUNT - 1) {
+    return 'last'
+  }
+
+  return 'success'
+}
+
 /** Next change used by the zone hint, in catalog order. */
 export function nextUnfoundSpot(
   state: SpotDifferenceState,

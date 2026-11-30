@@ -15,6 +15,8 @@ import {
 } from '../../domain/games/snowman'
 import { AssetGlyph } from '../AssetGlyph'
 import { CountdownAnnouncer } from '../CountdownAnnouncer'
+import { MissionCompletionAction } from '../MissionCompletionAction'
+import { useMissionCompletion } from '../useMissionCompletion'
 import type { MissionGameProps } from './types'
 
 const CATEGORY_LABELS: Readonly<Record<SnowmanCategory, string>> = {
@@ -104,6 +106,7 @@ export function SnowmanGame({ onComplete }: MissionGameProps) {
   const [showModel, setShowModel] = useState(false)
   const [feedback, setFeedback] = useState<string | null>(null)
   const complete = isSnowmanComplete(state)
+  const completion = useMissionCompletion(complete, onComplete)
   const observing = state.stage === 'observing'
   const phase = currentSnowmanPhase(state)
   const solvedPhases = completedSnowmanPhases(state)
@@ -246,9 +249,7 @@ export function SnowmanGame({ onComplete }: MissionGameProps) {
           <p>
             <strong>¡Has reconstruido la combinación de Copito!</strong>
           </p>
-          <button type="button" className="button button--primary" onClick={onComplete}>
-            Continuar
-          </button>
+          <MissionCompletionAction completion={completion} />
         </div>
       ) : null}
     </div>

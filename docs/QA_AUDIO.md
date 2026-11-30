@@ -72,7 +72,18 @@ MP3 files and the six day 25 special cues in production.
 | A28 | Day 25 special in production | Open the day 25 special, then open the envelope, request the photo and finish without a photo | The six final cues play in their moments, one voice at a time, music ducks under voice, and leaving stops the finale music |
 | A29 | Day 25 special failure fallback | Block one day 25 MP3 in DevTools and repeat the no-photo path | The special stays fully playable and silent for the blocked cue; no other step is blocked |
 | A30 | Welcome replay | Press the welcome button twice | The 39.706 s locution starts again after the current one ends; the card stays usable |
-| A31 | Published music policy | Stay on the calendar, open a normal mission (e.g. day 2), open a mystery mission (day 20), then complete the last missing star | Ambient plays on the calendar, mission music in day 2, mystery music in day 20, day 1 keeps the dance track, day 18 starts no music during its sequences and the fanfare plays when the 24th star is saved |
+| A31 | Published music policy | Stay on the calendar, open a normal mission (e.g. day 2), open a mystery mission (day 20), then complete the last missing star | Ambient plays on the calendar, mission music in day 2, mystery music in day 20, day 1 keeps the dance track, day 7 stops background music for the karaoke, day 18 starts no music during its sequences and the fanfare plays when the 24th star is saved |
+| A32 | Common mission intro gate | Open a mission with the voice channel enabled and watch the stage; then repeat with Voice off or Mute on | The game start button and any timer/sequence appear only after the real intro ends; with voice disabled or muted the stage opens immediately; leaving during the intro stops the locution and no orphan timer remains |
+| A33 | Day 2 reactions | Find pairs one by one, a wrong pair, the fifth pair and the sixth pair | Success variants alternate without overlapping, a mismatch speaks the day 2 error cue, the fifth pair replaces the generic success with `ultima-pareja` and the sixth speaks `superada` without stacking |
+| A34 | Day 6 reactions and help | Tap a wrong area, a found change, a repeated hotspot, then the zone-help button; find the sixth and seventh changes | Errors use the day 6 error cue, found changes use rotating success cues, a repeated hotspot is silent, zone help uses the day 6 `ayuda` cue (not the gift clue), the sixth change uses `ultima` and the seventh speaks `superada` |
+| A35 | Day 11 step voices | Start the drawing, pause, resume, repeat, extend and restart the script; finish early and leave the mission mid-step | Each `pasoNN` plays at 0/5/15/25/35/45/55/65 s, extension never repeats it, pause/finish cancel the pending voice, restart speaks again only after the next start and leaving stops any pending locution |
+| A36 | Day 7 style locutions and ducking | Start the song with a saved base and listen through all six style changes | The countdown locution plays once, each style locution plays at its block, the base ducks only while a locution actually sounds and returns immediately after it; no mission/ambient music plays behind the karaoke |
+| A37 | Day 7 without an instrumental | Delete the stored base, open day 7 and complete the song | The missing-base note is visible, the countdown and six style locutions still play, the fixed clock drives lyric/style/progress and the mission completes |
+| A38 | Automatic mission completion | Open a knowledge-based mission (e.g. day 2, 4, 8, 14 or 18), meet the objective and watch the success message | The success message stays briefly, then the mission completion locution plays without a Continue button; the main clue appears only after that voice ends and never overlaps it |
+| A39 | Physical and recording confirmations | Open day 3, 5, 11, 13, 15, 17, 20 or 23; then open day 1 or 7 with and without an optional recording | Physical/craft rounds keep only their necessary confirmation; days 1 and 7 auto-complete without a clip and keep a manual Continue only for a pending/existing recording |
+| A40 | Demo reward isolation | Enter adult demo, complete a mission, confirm the gift and wait for the automatic return | The demo calendar shows its own star and animation, child progress is unchanged and no child reward event is published |
+| A41 | Home tree and star visibility | Load the child calendar on mobile and desktop, then earn a star and wait for the automatic return | On mobile the tree precedes the doors; on desktop tree and calendar share one composition; after the reward the star is in view without a manual scroll and the animation does not replay on reload |
+| A42 | Day 14 and 24 specific reactions | Guess the hidden value correctly and incorrectly, request each progressive help level on day 14, then enter a wrong and the correct code on day 14 and the day 24 intelligence crystal | Day 14 uses valor-correcto/valor-error, ayuda01/ayuda02 and codigo-error; day 24 uses inteligencia-valor and inteligencia-error. No generic success/error line is added on top, and the crystal start/ok cues are not duplicated |
 
 ## Published-pack verification matrix
 
@@ -88,7 +99,7 @@ These checks prove the build, not the device.
 | P6 | URLs resolve | Run `npm run verify:pages -- Calendario_adviento` | All 236 MP3 URLs return HTTP 200 under the Pages base |
 | P7 | No dev route | Search the source and `dist/` for `__local-audio`, `VITE_LOCAL_AUDIO`, `LOCAL_AUDIO_ZIP` and `localAudioPlugin` | No match |
 | P8 | Unmapped resources stay catalogued | Inspect `UNMAPPED_AUDIO_REASONS` | 7 keys, all present in the published catalog, none wired to an event |
-| P9 | Karaoke stays local | Inspect `public/` and the build | No karaoke or instrumental asset is published; IndexedDB import remains the only path |
+| P9 | Karaoke stays local | Inspect `public/` and the build | No karaoke base or lyric audio is published; IndexedDB import remains the only path for the base. The six reviewed `dia07-estiloNN` locutions are part of the published 236-file pack and are the only day 7 style audio |
 | P10 | Fallback behavior | Temporarily block or remove one published key at runtime | The cue stays silent without blocking the mission |
 
 ## Evidence template
@@ -100,7 +111,7 @@ Device:
 OS and version:
 Browser and version:
 Secure context (localhost/HTTPS):
-Tests executed: A1–A31, P1–P10
+Tests executed: A1–A42, P1–P10
 Result per test:
 Failures and console errors:
 AudioContext state after first gesture:
@@ -129,8 +140,13 @@ Screenshots or recordings (optional):
 - karaoke timing validation, normalization and local storage;
 - karaoke real-position synchronization and the fixed-clock fallback boundaries;
 - karaoke instrumental IndexedDB round-trip, replacement, deletion, quota/invalid mapping and unavailable fallback;
-- the publication boundary: exactly the 236 final MP3 files in `public/`, no karaoke audio, no active `file` cue in the fallback catalog and no network path for the karaoke base;
-- the six inactive style-locution contracts and the sleepy 5.6-second duration;
+- the publication boundary: exactly the 236 final MP3 files in `public/`, no karaoke base or lyric audio, no active `file` cue in the fallback catalog and no network path for the karaoke base;
+- the six published style-locution contracts, the sleepy 5.6-second duration and each locution fitting its 12-second block;
+- the common mission-intro gate decision and declared-window fallback;
+- day 2 and day 6 last/complete cue decisions, the separate in-game help slot and the no-announcement path for an already-found hotspot;
+- day 11 published step durations fitting each approved drawing window;
+- the shared auto-completion control, the absence of extra Continue buttons outside the
+  recording exception, the automatic hint wait and the home tree/calendar order;
 - the 7 explicit unmapped keys and the 229 mapped/fallback resolution rules (specific
   before common, rotating variants, day 24 gift rule, exact day 25 special keys, welcome
   and music-surface keys);
@@ -147,9 +163,11 @@ checklist.
 
 ## Next step
 
-1. Run A1–A31 and P1–P10 on the family device and record the evidence.
+1. Run A1–A42 and P1–P10 on the family device and record the evidence.
 2. Keep the contractual review of the ElevenLabs provenance open and tracked outside this
    document; do not describe the current publication as provider-approved.
 3. Keep the karaoke instrumental and lyric local unless a separate authorization covers
-   them.
-4. Close the real-device QA and contractual review items before calling audio final.
+   them. The six style locutions are published; the carol base and lyric are not.
+4. Treat the recording mix (base + manager voices into `MediaRecorder`) as pending
+   real-device work; the current safe path records camera and microphone only.
+5. Close the real-device QA and contractual review items before calling audio final.

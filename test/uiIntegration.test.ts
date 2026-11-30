@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import { strict as assert } from 'node:assert'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 const PROJECT_ROOT = resolve(__dirname, '../../..')
@@ -82,6 +82,17 @@ test('day 22 auto-advances without leaking the answers in the intro', () => {
   assert.match(source, /useAutoAdvance/)
   assert.match(source, /advanceOnce/)
   assert.doesNotMatch(source, /descifrar (RENO|MAGIA|REGALO|LUNA|TRINEO|ESTRELLA)/)
+
+  // Regression: the final correct word must advance the domain state to
+  // `complete: true`; an early return left the game visually complete without
+  // enabling `useMissionCompletion`, so no reward/clue followed.
+  const advanceStart = source.indexOf('function advanceOnce')
+  const advanceEnd = source.indexOf('useAutoAdvance', advanceStart)
+  const advanceBody = source.slice(advanceStart, advanceEnd)
+
+  assert.ok(advanceStart > -1 && advanceEnd > advanceStart)
+  assert.match(advanceBody, /advanceCipherRound\(game, current\)/)
+  assert.doesNotMatch(advanceBody, /roundIndex \+ 1 >= game\.rounds\.length/)
 })
 
 test('day 24 shows the conjure phrase only after the cipher is solved', () => {
@@ -145,6 +156,236 @@ test('celebration and success audio run only after a successful save', () => {
     successAudioIndex > completeSaveIndex,
     'success audio must wait for the save result',
   )
+})
+
+test('the mission intro gates the stage until the real locution ends', () => {
+  const panel = readSource('components/MissionPanel.tsx')
+
+  assert.match(panel, /shouldPlayMissionIntro/)
+  assert.match(panel, /playMissionIntro\(day, missionAudioScope\(day\)\)/)
+  assert.match(panel, /onVoiceIdle\(finish\)/)
+  assert.match(panel, /missionIntroFallbackMs\(voiceBusyMs\(\)\)/)
+  assert.match(panel, /!introReady/)
+  assert.match(panel, /Escuchando a Trasto/)
+})
+
+test('day 2 alternates reactions and announces the last pair and completion', () => {
+  const source = readSource('components/games/MemoryGame.tsx')
+
+  assert.match(source, /playMissionReaction\(mission\.day, 'error'\)/)
+  assert.match(source, /playMissionReaction\(mission\.day, 'success'\)/)
+  assert.match(source, /playMissionSlot\(mission\.day, 'last'\)/)
+  assert.match(source, /playMissionSlot\(mission\.day, 'complete'\)/)
+  assert.match(source, /memoryMatchCue/)
+  assert.doesNotMatch(source, /setState\(\(current\) => flipMemoryCard/)
+})
+
+test('day 6 separates help from the gift clue and never re-announces a found spot', () => {
+  const source = readSource('components/games/SpotDifferenceGame.tsx')
+
+  assert.match(source, /playMissionHelp\(mission\.day\)/)
+  assert.match(source, /playMissionReaction\(mission\.day, 'error'\)/)
+  assert.match(source, /playMissionReaction\(mission\.day, 'success'\)/)
+  assert.match(source, /playMissionSlot\(mission\.day, 'last'\)/)
+  assert.match(source, /playMissionSlot\(mission\.day, 'complete'\)/)
+  assert.match(source, /spotDifferenceCue/)
+  assert.match(source, /outcome\.result === 'already-found'/)
+  assert.doesNotMatch(
+    source,
+    /already-found'\)\s*\{[^}]*playMissionReaction/,
+    'a repeated hotspot must not pronounce a new success line',
+  )
+})
+
+test('day 7 plays the countdown and style locutions and ducks the base from real voice activity', () => {
+  const source = readSource('components/games/KaraokeGame.tsx')
+
+  assert.match(source, /playMissionSlot\(mission\.day, 'timer', 0\)/)
+  assert.match(source, /playMissionSlot\(mission\.day, 'style', index\)/)
+  assert.match(source, /onVoiceActivity\(setStyleVoiceActive\)/)
+  assert.match(source, /stopMusic\(\)/)
+  assert.match(source, /styleCueRef\.current/)
+  assert.doesNotMatch(source, /karaokeStyleVoice/)
+})
+
+test('day 11 voices every approved step and cancels it on pause or finish', () => {
+  const source = readSource('components/games/GuidedDrawingGame.tsx')
+
+  assert.match(source, /playMissionSlot\(mission\.day, 'step', state\.stepIndex\)/)
+  assert.match(source, /stopMissionVoice\(\)/)
+  assert.match(source, /voiceRun/)
+  assert.match(source, /playedCueRef/)
+})
+
+function gameSources(): { file: string; source: string }[] {
+  const root = resolve(SRC_ROOT, 'components/games')
+  const files: string[] = []
+
+  function walk(directory: string): void {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const path = resolve(directory, entry.name)
+
+      if (entry.isDirectory()) {
+        walk(path)
+      } else if (entry.isFile() && entry.name.endsWith('.tsx')) {
+        files.push(path)
+      }
+    }
+  }
+
+  walk(root)
+
+  return files.map((path) => ({
+    file: path.slice(root.length + 1),
+    source: readFileSync(path, 'utf8'),
+  }))
+}
+
+test('every knowledge-based mission auto-advances and only recordings keep Continue', () => {
+  const sources = gameSources()
+  const withContinue = sources
+    .filter(({ source }) => source.includes('Continuar'))
+    .map(({ file }) => file)
+    .sort()
+
+  // The two optional-recording games keep the explicit family action so the
+  // clip can be previewed, saved or downloaded. Every other final Continue is
+  // gone in favour of the shared auto-completion control.
+  assert.deepEqual(withContinue, ['DanceGame.tsx', 'KaraokeGame.tsx'])
+
+  for (const file of withContinue) {
+    const source = sources.find((entry) => entry.file === file)?.source ?? ''
+
+    assert.match(source, /recordingUrl \?/, `${file} must gate Continue on a clip`)
+    assert.match(source, /useMissionCompletion/)
+  }
+
+  const shared = readSource('components/useMissionCompletion.ts')
+  assert.match(shared, /MISSION_COMPLETION_CONFIRMATION_MS/)
+  assert.match(shared, /useAutoAdvance/)
+})
+
+test('the necessary physical confirmations stay manual', () => {
+  const redOutfit = readSource('components/games/RedOutfitGame.tsx')
+  const drawing = readSource('components/games/GuidedDrawingGame.tsx')
+  const pyramid = readSource('components/games/CupPyramidGame.tsx')
+
+  assert.match(redOutfit, /Confirmar la invasión roja/)
+  assert.doesNotMatch(redOutfit, /useMissionCompletion/)
+  assert.match(drawing, /He terminado mi reno/)
+  assert.match(pyramid, /Confirmar la pirámide/)
+})
+
+test('the completed mission reveals its main clue after the real voice ends', () => {
+  const panel = readSource('components/MissionPanel.tsx')
+
+  assert.match(panel, /!introReady \|\| !missionCompleted \|\| !mainHint \|\| mainHintRevealed/)
+  assert.match(panel, /onVoiceIdle\(reveal\)/)
+  assert.match(panel, /revealHintRef\.current\('main'\)/)
+  assert.match(panel, /hasVoice\(\)/)
+})
+
+test('the home tree comes before the doors and the empty wooden banner is gone', () => {
+  const app = readSource('App.tsx')
+  const calendar = readSource('components/CalendarGrid.tsx')
+  const treeIndex = app.indexOf('<StarTree')
+  const calendarIndex = app.indexOf('<CalendarGrid')
+
+  assert.ok(treeIndex > -1 && calendarIndex > -1)
+  assert.ok(treeIndex < calendarIndex, 'the tree must precede the doors in the home layout')
+  assert.match(app, /home-layout/)
+  assert.match(app, /app--home/)
+  assert.doesNotMatch(calendar, /calendar__banner/)
+})
+
+test('the new star animation is visible and never persisted for a reload', () => {
+  const app = readSource('App.tsx')
+  const css = readFileSync(CSS_PATH, 'utf8')
+
+  assert.match(app, /const \[celebratedDay, setCelebratedDay\] = useState<MissionDay \| null>/)
+  assert.doesNotMatch(app, /saveAppState\([^)]*celebratedDay/)
+  assert.match(css, /\.star--celebrating::after/)
+  assert.match(css, /@keyframes star-sparkle/)
+  assert.match(css, /\.home-layout/)
+  assert.match(css, /\.home-layout \.tree\s*\{\s*order:\s*1;/)
+})
+
+test('the demo returns to its own calendar without publishing a child star', () => {
+  const app = readSource('App.tsx')
+  const confirmIndex = app.indexOf('function handleConfirmGift')
+  const demoGuard = app.indexOf('if (!usingDemoProgress)', confirmIndex)
+  const eventIndex = app.indexOf('STAR_EARNED_EVENT', confirmIndex)
+
+  assert.ok(confirmIndex > -1)
+  assert.ok(demoGuard > confirmIndex)
+  assert.ok(eventIndex > demoGuard, 'the child reward event must stay behind the demo guard')
+  assert.match(app, /function handleRewardReturn\(\)/)
+  assert.match(app, /setCelebratedDay\(day\)/)
+})
+
+test('the child mission surfaces use warm translucent parchment, not dark dashboard panels', () => {
+  const css = readFileSync(CSS_PATH, 'utf8')
+  const start = css.indexOf('Warm child surfaces (block D)')
+
+  assert.ok(start > -1, 'the block D child surface layer must exist')
+  assert.ok(start > css.indexOf('.mission {'), 'the warm layer must override the base mission panel')
+  assert.ok(start > css.indexOf('.math-step {'), 'the warm layer must override the maths step')
+  assert.ok(start > css.indexOf('.game__complete {'), 'the warm layer must override the completion card')
+  const block = css.slice(start)
+
+  for (const token of [
+    '--child-paper',
+    '.mission .hint-card',
+    '.mission .notice',
+    '.mission .math-step',
+    '.mission .math-table',
+    '.mission .math-key',
+    '.mission .game__complete',
+    '.mission .button--secondary',
+    '.app--home .tree',
+    'backdrop-filter: blur(10px)',
+  ]) {
+    assert.ok(block.includes(token), `block D must include ${token}`)
+  }
+
+  assert.doesNotMatch(
+    block,
+    /\.adult-panel|\.adult-gate|\.album-panel|\.special25-adult/,
+    'the warm layer must not touch the parental panel',
+  )
+  assert.match(block, /linear-gradient\(155deg, var\(--child-paper\)/)
+})
+
+test('day 14 and day 24 hidden clues are illustration-only equations', () => {
+  const day14 = readSource('components/games/MathLockGame.tsx')
+  const day24 = readSource('components/games/finale/IntelligenceCrystal.tsx')
+  const equation = readSource('components/games/MathEquation.tsx')
+
+  assert.match(day14, /MATH_HIDDEN_EQUATION/)
+  assert.match(day14, /<MathEquation/)
+  assert.doesNotMatch(day14, /El regalo más la estrella/)
+
+  assert.match(day24, /FINAL_INTEL_HIDDEN_EQUATION/)
+  assert.match(day24, /<MathEquation/)
+  assert.doesNotMatch(day24, /El reno más el trineo/)
+
+  assert.match(equation, /aria-label=\{equationLabel/)
+  assert.doesNotMatch(equation, /symbolValue|MATH_VALUES|FINAL_INTEL_VALUES/)
+})
+
+test('the day 14 and day 24 slots play specific reactions instead of generic ones', () => {
+  const day14 = readSource('components/games/MathLockGame.tsx')
+  const day24 = readSource('components/games/finale/IntelligenceCrystal.tsx')
+
+  assert.match(day14, /voice\.trasto\.day14\.valor-correcto/)
+  assert.match(day14, /voice\.trasto\.day14\.valor-error/)
+  assert.match(day14, /playMissionSlot\(14, 'help'/)
+  assert.match(day14, /voice\.trasto\.day14\.codigo-error/)
+  assert.doesNotMatch(day14, /playMissionReaction/)
+
+  assert.match(day24, /voice\.trasto\.day24\.inteligencia-valor/)
+  assert.match(day24, /voice\.trasto\.day24\.inteligencia-error/)
+  assert.doesNotMatch(day24, /playMissionReaction/)
 })
 
 test('the mobile frame and new game layouts exist in the stylesheet', () => {

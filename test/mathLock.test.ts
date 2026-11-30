@@ -5,6 +5,7 @@ import {
   MATH_ANSWERS,
   MATH_CODE,
   MATH_CODE_LENGTH,
+  MATH_HIDDEN_EQUATION,
   MATH_HIDDEN_SYMBOL,
   MATH_OPERATIONS,
   MATH_VALUES,
@@ -136,6 +137,23 @@ test('the keypad keeps three digits and can be cleared', () => {
   const empty = createMathLockState()
   assert.equal(clearMathCode(empty), empty, 'clearing an empty code is stable')
   assert.equal(clearMathCode(state).codeInput, '')
+})
+
+test('the hidden star clue is the visual equation gift + star = tree', () => {
+  assert.deepEqual(
+    MATH_HIDDEN_EQUATION.terms.map((term) => [term.symbol, term.sign]),
+    [
+      ['gift', 1],
+      ['star', 1],
+    ],
+  )
+  assert.equal(MATH_HIDDEN_EQUATION.result, 'tree')
+
+  const left = MATH_HIDDEN_EQUATION.terms.reduce(
+    (total, term) => total + term.sign * MATH_VALUES[term.symbol],
+    0,
+  )
+  assert.equal(left, MATH_VALUES[MATH_HIDDEN_EQUATION.result])
 })
 
 test('the chest opens only with the hidden value, the operations and code 695', () => {

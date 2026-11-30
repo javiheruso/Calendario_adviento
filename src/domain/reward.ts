@@ -41,12 +41,13 @@ export interface StarEarnedDetail {
 }
 
 /**
- * Only a saved child reward navigates automatically. Demo/preview progress is
- * isolated, so it stays on the adult surface instead of moving the child to
- * the calendar as if a real star had been earned.
+ * Any saved reward navigates automatically. The caller keeps demo progress in
+ * its own store, so returning to the demo calendar cannot publish a child star
+ * or dispatch the child-only reward event. Preview views have no child
+ * destination and their return callback is a deliberate no-op.
  */
-export function shouldReturnToCalendar(saved: boolean, demoMode: boolean): boolean {
-  return saved && !demoMode
+export function shouldReturnToCalendar(saved: boolean): boolean {
+  return saved
 }
 
 /** Builds the detail payload for the future-audio reward event. */

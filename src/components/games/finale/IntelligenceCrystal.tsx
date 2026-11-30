@@ -1,8 +1,10 @@
 import { useState } from 'react'
+import { playAudioAsset } from '../../../audio/audioPackBridge'
 import { getAsset, type AssetId } from '../../../domain/assets'
 import {
   FINAL_INTEL_CODE,
   FINAL_INTEL_CODE_LENGTH,
+  FINAL_INTEL_HIDDEN_EQUATION,
   FINAL_INTEL_HIDDEN_SYMBOL,
   FINAL_INTEL_OPERATIONS,
   FINAL_INTEL_SYMBOLS,
@@ -16,6 +18,7 @@ import {
   type FinalIntelSymbol,
 } from '../../../domain/games/finalIntelligence'
 import { AssetGlyph } from '../../AssetGlyph'
+import { MathEquation } from '../MathEquation'
 import { useAutoAdvance } from '../../useAutoAdvance'
 import type { CrystalProps } from './types'
 
@@ -116,6 +119,7 @@ export function IntelligenceCrystal({ onSolved }: CrystalProps) {
       return
     }
 
+    playAudioAsset('voice.trasto.day24.inteligencia-valor')
     setState(next)
     setFeedback('¡Muy bien! El reno vale 4. Ahora calcula los dos resultados.')
   }
@@ -149,6 +153,7 @@ export function IntelligenceCrystal({ onSolved }: CrystalProps) {
       return
     }
 
+    playAudioAsset('voice.trasto.day24.inteligencia-error')
     setFeedback('Ese código no enciende el cristal. Puedes borrarlo y probar de nuevo.')
   }
 
@@ -195,9 +200,12 @@ export function IntelligenceCrystal({ onSolved }: CrystalProps) {
       {!state.hiddenSolved ? (
         <section className="math-step" aria-labelledby="final-hidden-title">
           <h3 id="final-hidden-title">¿Cuánto vale el reno?</h3>
-          <p className="game__hint">
-            El reno más el trineo menos el regalo dan 6. Toca un número para probar.
-          </p>
+          <MathEquation
+            terms={FINAL_INTEL_HIDDEN_EQUATION.terms}
+            result={FINAL_INTEL_HIDDEN_EQUATION.result}
+            symbols={SYMBOL_META}
+          />
+          <p className="game__hint">Toca un número para probar.</p>
           <DigitPad
             label="Elegir el valor del reno"
             disabled={state.hiddenSolved}
@@ -261,11 +269,8 @@ export function IntelligenceCrystal({ onSolved }: CrystalProps) {
         <div className="game__complete" role="status">
           <p>
             <strong>¡Cristal de la inteligencia encendido!</strong> El código era{' '}
-            {FINAL_INTEL_CODE}.
+            {FINAL_INTEL_CODE}. Pasar al cristal de la memoria…
           </p>
-          <button type="button" className="button button--primary" onClick={onSolved}>
-            Pasar al cristal de la memoria
-          </button>
         </div>
       ) : null}
     </section>

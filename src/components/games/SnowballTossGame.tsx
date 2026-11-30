@@ -14,6 +14,8 @@ import {
   snowballsLeft,
 } from '../../domain/games/snowballToss'
 import { AssetGlyph } from '../AssetGlyph'
+import { MissionCompletionAction } from '../MissionCompletionAction'
+import { useMissionCompletion } from '../useMissionCompletion'
 import type { MissionGameProps } from './types'
 
 /**
@@ -43,6 +45,7 @@ export function SnowballTossGame({ onComplete }: MissionGameProps) {
   }
   const won = state.phase === 'won'
   const lost = state.phase === 'round-lost'
+  const completion = useMissionCompletion(won, onComplete)
   const left = snowballsLeft(state)
 
   return (
@@ -131,9 +134,7 @@ export function SnowballTossGame({ onComplete }: MissionGameProps) {
           <p>
             <strong>¡Tres aciertos! Ronda ganada con {state.throws} lanzamientos.</strong>
           </p>
-          <button type="button" className="button button--primary" onClick={onComplete}>
-            Continuar
-          </button>
+          <MissionCompletionAction completion={completion} />
         </div>
       ) : null}
     </div>

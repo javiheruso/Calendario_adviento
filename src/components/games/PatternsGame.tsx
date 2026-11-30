@@ -11,6 +11,12 @@ import {
   type PatternToken,
 } from '../../domain/games/patterns'
 import { AssetGlyph } from '../AssetGlyph'
+import { useAutoAdvance } from '../useAutoAdvance'
+import { MissionCompletionAction } from '../MissionCompletionAction'
+import {
+  MISSION_COMPLETION_CONFIRMATION_MS,
+  useMissionCompletion,
+} from '../useMissionCompletion'
 import type { MissionGameProps } from './types'
 
 interface TokenMeta {
@@ -48,6 +54,7 @@ export function PatternsGame({ onComplete }: MissionGameProps) {
   const [state, setState] = useState(() => createPatternState())
   const challenge = currentPattern(state)
   const complete = isPatternGameComplete(state)
+  const completion = useMissionCompletion(complete, onComplete)
   const waitingForNext = state.lastResult === 'correct' && !complete
 
   function choose(token: PatternToken) {
@@ -59,6 +66,12 @@ export function PatternsGame({ onComplete }: MissionGameProps) {
       submitPatternChoice(current, challenge, token).state,
     )
   }
+
+  useAutoAdvance(
+    waitingForNext,
+    MISSION_COMPLETION_CONFIRMATION_MS,
+    () => setState((current) => acknowledgePatternResult(current)),
+  )
 
   return (
     <div className="game game--patterns">
@@ -115,15 +128,8 @@ export function PatternsGame({ onComplete }: MissionGameProps) {
       {waitingForNext ? (
         <div className="game__complete" role="status">
           <p>
-            <strong>¡Patrón completado!</strong>
+            <strong>¡Patrón completado!</strong> Siguiente patrón en un momento…
           </p>
-          <button
-            type="button"
-            className="button button--primary"
-            onClick={() => setState((current) => acknowledgePatternResult(current))}
-          >
-            Siguiente patrón
-          </button>
         </div>
       ) : null}
 
@@ -132,9 +138,7 @@ export function PatternsGame({ onComplete }: MissionGameProps) {
           <p>
             <strong>¡Los cinco patrones están completos!</strong>
           </p>
-          <button type="button" className="button button--primary" onClick={onComplete}>
-            Continuar
-          </button>
+          <MissionCompletionAction completion={completion} />
         </div>
       ) : null}
     </div>

@@ -9,7 +9,7 @@ interface MissionGameSlotProps {
   cameraEnabled: boolean
   audioPreferences: AudioPreferences
   /** Opens the existing hint and gift/star flow once the game succeeds. */
-  onComplete: () => void
+  onComplete: () => boolean | void
   onSaveRecording?: (
     input: SaveRecordingToAlbumInput,
   ) => Promise<AlbumSaveOutcome>

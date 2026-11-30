@@ -18,6 +18,7 @@ The app has a reusable audio layer for music, voice and effects. The 236 reviewe
 | `src/domain/audioEvents.ts` | Semantic event ids mapped to catalog cues for moments the app already models |
 | `src/domain/audioTimeline.ts` | Pure single-voice timing rules: declared windows, duplicate suppression and queue decisions |
 | `src/domain/audioPreferences.ts` | Preference shape, defensive normalization, capability probe and the pure `resolveAudioMix` gain rules |
+| `src/domain/missionIntro.ts` | Pure rules for the common mission-intro gate: play only when the voice is audible and bound the safety timer by the declared locution |
 | `src/domain/audioPackBoundary.ts` | Mapping policy: 7 explicit unmapped rows, slot derivation, specific-before-common resolution, welcome/music-surface policy, day-24 gift rule and exact day 25 keys. Pure and path-free |
 | `src/domain/publishedAudioAssets.ts` | Generated catalog of the 236 published MP3 files: `asset_key`, Pages-safe `public/`-relative path and verified duration |
 | `src/audio/audioPackRuntime.ts` | Resolves semantic moments against the published catalog and plays the final MP3 through the manager |
@@ -27,6 +28,7 @@ The app has a reusable audio layer for music, voice and effects. The 236 reviewe
 | `src/audio/audioManager.ts` | The only Web Audio adapter: context lifecycle, playback, ducking, scopes, cleanup and fallback messages |
 | `src/audio/useAudioSnapshot.ts` | React subscription to manager status and notices |
 | `src/audio/MissionAudioScope.tsx` | Stops mission-scoped audio when a mission view unmounts or changes day |
+| `src/audio/missionScope.ts` | Stable `mission:<day>` scope name shared by the scope wrapper and the intro gate |
 | `src/components/ChildAudioBar.tsx` | Child-facing silence and volume controls |
 | `src/components/AudioSettingsSection.tsx` | Accessible parental channel, volume and test controls |
 | `test/audio.test.ts` | Catalog, preference, mixing, capability and storage tests |
@@ -88,13 +90,29 @@ Mapping rules in `audioPackBoundary.ts`:
 - A day-specific locution always beats the cross-cutting common set. Common success,
   error and hint rows are used only when the compatible day-specific cue is missing; the
   queue and rotation keep reactions from piling up.
+- In-game help (`ayuda`, zone hints and model views) is its own `help` slot. It never
+  borrows `buscar-regalo`/`pista`, so asking for a zone hint cannot reveal a hiding place;
+  a day without a mapped `ayuda` stays silent instead of falling back to the gift clue.
 - Day 24 plays `regalo-encontrado-completo` only when `stars >= total`; otherwise it
   plays the short variant (review decision D10).
 - The welcome locution never autoplays: the calendar card asks for an explicit click and
   keeps a visible replay button.
+- Every mission plays its intro first and keeps the stage gated until the real voice end.
+  A disabled or muted voice channel, a missing cue or a failed download unlocks at once;
+  leaving the mission releases any pending intro through the mission scope. Games do not
+  mount before the gate opens, so no timer, sequence, animation or recording starts early.
+- When the objective is complete the game auto-advances after a brief visual confirmation.
+  The automatic main clue waits for `onVoiceIdle`, so the completion locution, the hint and
+  the intro never overlap; a disabled/missing voice unlocks the hint immediately.
 - `music.ambient` covers the calendar, `music.mission` the normal missions, `music.mystery`
   the mystery set (days 14, 20, 22 and 24) and `music.celebration` the all-24-stars
-  moment. Day 1 keeps `music.dance` and day 18 starts no music during its sequences.
+  moment. Day 1 keeps `music.dance`, day 7 stops background music for its isolated
+  karaoke stage and day 18 starts no music during its sequences.
+- Day 7 plays the definitive countdown and the six published style locutions. The lyric,
+  style and progress follow the real instrumental position when it exists; without a
+  stored base the clamped fixed clock keeps the voices, styles and completion available.
+  The local instrumental ducks only while the manager reports a real voice source, never
+  merely because a style block changed.
 - The day 25 special has its own events: four locutions, the magic envelope effect and
   `music.finale`.
 
@@ -102,8 +120,14 @@ Mapping rules in `audioPackBoundary.ts`:
 
 - The 236 final MP3 files are published. Contractual review of the ElevenLabs provenance
   remains pending; publication is an owner decision, not a provider approval.
-- The six day 7 style locutions remain inactive contracts with `authorized: false`; the
-  karaoke instrumental and lyric are still an adult local choice, not published.
+- The six day 7 style locutions are published and active by `asset_key`; the karaoke
+  instrumental and lyric are still an adult local choice, not published, so the carol
+  itself remains unauthorized.
+- The recording mix still captures the camera/microphone stream only. Blending the local
+  instrumental and the manager voices into `MediaRecorder` is not implemented; doing so
+  safely needs a real-device audio graph pass. The UI already states that only camera and
+  microphone are recorded, and the downloaded/saved clip is never claimed to contain the
+  music.
 - 7 published assets deliberately have no compatible event: `common.arbol-completo` (the
   fanfare covers that moment), day 08 help/error, day 13 jokes and day 20/22 help. They
   are catalogued and served but never trigger an invented event.
@@ -136,5 +160,12 @@ Mapping rules in `audioPackBoundary.ts`:
 - [x] Explicit welcome with replay, approved calendar/mission/mystery/celebration music
       and common-locution fallback precedence.
 - [x] Reward return waits for the reviewed gift locution instead of cutting it.
+- [x] Common mission-intro gate waits for the real locution end and never traps gameplay
+      when the voice is disabled, muted, missing or failing.
+- [x] Day 2, 6 and 11 game reactions, last-item cues and step cues use the published pack
+      through the shared queue.
+- [x] Day 7 definitive countdown and six published style locutions, with real-voice
+      ducking and a playable no-instrumental fallback.
 - [x] Recorded narration and music published by owner decision (contractual review pending).
+- [ ] Recording mix including the instrumental and manager voices.
 - [ ] Real-device audio QA and contractual review closed.

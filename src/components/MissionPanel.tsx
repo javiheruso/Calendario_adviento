@@ -1,8 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
-import { onVoiceIdle, playMissionIntro } from '../audio/audioPackBridge'
+import { missionAudioScope } from '../audio/missionScope'
+import {
+  hasVoice,
+  onVoiceIdle,
+  playMissionIntro,
+  voiceBusyMs,
+} from '../audio/audioPackBridge'
 import type { AlbumSaveOutcome, SaveRecordingToAlbumInput } from '../domain/album'
 import type { AudioPreferences } from '../domain/audioPreferences'
 import { getAsset } from '../domain/assets'
+import {
+  missionIntroFallbackMs,
+  shouldPlayMissionIntro,
+} from '../domain/missionIntro'
 import { resolveMissionAvailability } from '../domain/missions'
 import {
   REWARD_RETURN_DELAY_MS,
@@ -49,7 +59,8 @@ interface MissionPanelProps {
   /** Destination-aware label; preview returns to the adult panel. */
   backLabel?: string
   onBack: () => void
-  onCompleteMission: () => void
+  /** Returns whether the mission completion was persisted. */
+  onCompleteMission: () => boolean
   onRevealHint: (kind: HintKind) => void
   /** Returns whether the star was persisted before the celebration starts. */
   onConfirmGift: () => boolean
@@ -105,8 +116,12 @@ export function MissionPanel({
   const [confirmingGift, setConfirmingGift] = useState(false)
   const [rewardPending, setRewardPending] = useState(false)
   const [rewardError, setRewardError] = useState<string | null>(null)
+  const [introCompletedDay, setIntroCompletedDay] = useState<MissionDay | null>(
+    null,
+  )
   const rewardReturnRef = useRef(onRewardReturn)
   const voiceBusyRef = useRef(getVoiceBusyMs)
+  const revealHintRef = useRef(onRevealHint)
 
   useEffect(() => {
     rewardReturnRef.current = onRewardReturn
@@ -116,12 +131,72 @@ export function MissionPanel({
     voiceBusyRef.current = getVoiceBusyMs
   }, [getVoiceBusyMs])
 
-  // The mission intro is a reviewed local-test narration. It is a no-op unless
-  // the dev-only pack is loaded; a screen change never stops it because it
-  // stays inside the mission scope.
   useEffect(() => {
-    playMissionIntro(day)
-  }, [day])
+    revealHintRef.current = onRevealHint
+  }, [onRevealHint])
+
+  const introVoiceEnabled = shouldPlayMissionIntro(audioPreferences)
+  // A completed day is keyed by day, so opening another door is gated again
+  // without a synchronous state reset inside the effect.
+  const introReady = !introVoiceEnabled || introCompletedDay === day
+
+  /**
+   * The mission intro gates the whole stage. Games never mount before the real
+   * locution ends, so no timer, sequence, animation or recording starts early.
+   * A missing cue, a failed download, a muted device or a disabled voice
+   * channel unlocks immediately; the fallback timer only protects against a
+   * manager that never reports the end.
+   */
+  useEffect(() => {
+    let cancelled = false
+    let finished = false
+    let fallbackTimer: number | null = null
+    let unsubscribe: (() => void) | null = null
+
+    const finish = () => {
+      if (finished || cancelled) {
+        return
+      }
+
+      finished = true
+
+      if (fallbackTimer !== null) {
+        window.clearTimeout(fallbackTimer)
+      }
+
+      unsubscribe?.()
+      setIntroCompletedDay(day)
+    }
+
+    if (!introVoiceEnabled) {
+      return
+    }
+
+    const started = playMissionIntro(day, missionAudioScope(day))
+
+    if (!started || !hasVoice()) {
+      // No published intro or an immediate failure: never block the stage.
+      window.setTimeout(finish, 0)
+      return
+    }
+
+    unsubscribe = onVoiceIdle(finish)
+    fallbackTimer = window.setTimeout(
+      finish,
+      missionIntroFallbackMs(voiceBusyMs()),
+    )
+
+    return () => {
+      cancelled = true
+
+      if (fallbackTimer !== null) {
+        window.clearTimeout(fallbackTimer)
+      }
+
+      unsubscribe?.()
+    }
+  }, [day, introVoiceEnabled])
+
   const dayProgress = progress.days[day]
   const missionCompleted = Boolean(dayProgress?.missionCompletedAt)
   const giftFound = Boolean(dayProgress?.giftFoundAt)
@@ -146,8 +221,9 @@ export function MissionPanel({
 
   useEffect(() => {
     // `rewardPending` is only set after a successful save, so the saved flag
-    // passed here is always true; the helper still keeps demo/preview isolated.
-    if (!rewardPending || !shouldReturnToCalendar(true, demoMode)) {
+    // passed here is always true. Demo progress is already isolated by the
+    // caller; preview has no child destination and its return is a no-op.
+    if (!rewardPending || !shouldReturnToCalendar(true)) {
       return
     }
 
@@ -208,7 +284,65 @@ export function MissionPanel({
 
       unsubscribe?.()
     }
-  }, [rewardPending, demoMode])
+  }, [rewardPending])
+
+  /**
+   * The main gift clue is automatic once the system knows the mission is
+   * complete. It waits for the real end of the completion locution so the
+   * congratulation, the hint and the intro never talk over each other. A
+   * missing/disabled voice or a failed cue reveals immediately.
+   */
+  useEffect(() => {
+    if (!introReady || !missionCompleted || !mainHint || mainHintRevealed) {
+      return
+    }
+
+    let finished = false
+    let fallbackTimer: number | null = null
+    let unsubscribe: (() => void) | null = null
+
+    const reveal = () => {
+      if (finished) {
+        return
+      }
+
+      finished = true
+
+      if (fallbackTimer !== null) {
+        window.clearTimeout(fallbackTimer)
+      }
+
+      unsubscribe?.()
+      revealHintRef.current('main')
+    }
+
+    if (!introVoiceEnabled || !hasVoice()) {
+      reveal()
+      return
+    }
+
+    unsubscribe = onVoiceIdle(reveal)
+    fallbackTimer = window.setTimeout(
+      reveal,
+      Math.max(1000, voiceBusyMs() + 1000),
+    )
+
+    return () => {
+      finished = true
+
+      if (fallbackTimer !== null) {
+        window.clearTimeout(fallbackTimer)
+      }
+
+      unsubscribe?.()
+    }
+  }, [
+    introReady,
+    introVoiceEnabled,
+    missionCompleted,
+    mainHint,
+    mainHintRevealed,
+  ])
 
   function handleConfirmGift() {
     if (confirmingGift || rewardPending || giftFound) {
@@ -231,7 +365,7 @@ export function MissionPanel({
     setConfirmingGift(false)
   }
 
-  function renderMissionContent(onGameComplete: () => void) {
+  function renderMissionContent(onGameComplete: () => boolean | void) {
     if (availability === 'game') {
       return (
         <MissionGameSlot
@@ -336,7 +470,18 @@ export function MissionPanel({
         ) : null}
       </div>
 
-      {repeating ? (
+      {!introReady ? (
+        <section className="mission__stage" aria-labelledby="mission-stage-title">
+          <h3 id="mission-stage-title">Escuchando a Trasto</h3>
+
+          <div className="notice notice--info" role="status">
+            <p>
+              <strong>La introducción está sonando.</strong> El juego empezará en
+              cuanto termine; puedes volver al calendario cuando quieras.
+            </p>
+          </div>
+        </section>
+      ) : repeating ? (
         <section className="mission__stage" aria-labelledby="mission-stage-title">
           <h3 id="mission-stage-title">Repitiendo la misión</h3>
 

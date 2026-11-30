@@ -12,6 +12,8 @@ import {
 } from '../../domain/games/symbolCipher'
 import { CipherAlphabetReference, CipherSymbol } from './cipherSymbols'
 import { useAutoAdvance } from '../useAutoAdvance'
+import { MissionCompletionAction } from '../MissionCompletionAction'
+import { useMissionCompletion } from '../useMissionCompletion'
 import type { MissionGameProps } from './types'
 
 const KEYBOARD_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')
@@ -30,6 +32,7 @@ export function SymbolCipherGame({ onComplete }: MissionGameProps) {
   const advancingRef = useRef(false)
   const round = currentCipherRound(game, state)
   const complete = state.complete
+  const completion = useMissionCompletion(complete, onComplete)
   const correct = state.lastResult === 'correct'
   const locked = complete || correct
 
@@ -78,11 +81,9 @@ export function SymbolCipherGame({ onComplete }: MissionGameProps) {
 
     advancingRef.current = true
 
-    if (state.roundIndex + 1 >= game.rounds.length) {
-      onComplete()
-      return
-    }
-
+    // The domain advances to the next word, or marks the final round complete.
+    // `useMissionCompletion` then observes `state.complete` and starts the
+    // existing reward/clue flow.
     setState((current) => advanceCipherRound(game, current))
     setFeedback(null)
   }
@@ -170,13 +171,11 @@ export function SymbolCipherGame({ onComplete }: MissionGameProps) {
           {correct ? (
             <div className="game__complete" role="status">
               <p>
-                <strong>¡{round.word} está descifrada!</strong>
-              </p>
-              <button type="button" className="button button--primary" onClick={advanceOnce}>
+                <strong>¡{round.word} está descifrada!</strong>{' '}
                 {state.roundIndex + 1 >= game.rounds.length
-                  ? 'Terminar'
-                  : 'Siguiente palabra'}
-              </button>
+                  ? 'Misión completada.'
+                  : 'Siguiente palabra en un momento…'}
+              </p>
             </div>
           ) : null}
         </>
@@ -193,9 +192,7 @@ export function SymbolCipherGame({ onComplete }: MissionGameProps) {
           <p>
             <strong>¡Has descifrado las tres palabras secretas!</strong>
           </p>
-          <button type="button" className="button button--primary" onClick={onComplete}>
-            Continuar
-          </button>
+          <MissionCompletionAction completion={completion} />
         </div>
       ) : null}
     </div>

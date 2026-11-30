@@ -102,17 +102,18 @@ export const KARAOKE_STYLES: readonly KaraokeStyle[] = [
 /**
  * Contract for the six definitive style locutions.
  *
- * The approved MP3 package is still pending specific authorization, so every
- * entry declares `authorized: false` and `src: null`. Durations come from the
- * reviewed package manifest; `sleepy` keeps its original 5.6 seconds. The
- * reviewed file name lives in `karaokeStyleVoices.ts`, which no component
- * imports, so no MP3 path reaches the production bundle.
+ * The owner published these six reviewed MP3 files, so the game plays them by
+ * `assetKey` through the published catalog. The contract keeps no path here:
+ * `src` stays `null` and the runtime resolves the Pages-safe catalog entry.
+ * Durations come from the reviewed package manifest; `sleepy` keeps its
+ * original 5.6 seconds. The carol lyric and instrumental remain separate and
+ * unauthorized (`KARAOKE_CONTENT_CONFIG.authorized === false`).
  */
 export interface KaraokeStyleVoiceContract {
   readonly style: KaraokeStyleId
   readonly assetKey: string
   readonly durationSeconds: number
-  readonly authorized: false
+  readonly authorized: true
   readonly src: null
 }
 
@@ -121,42 +122,42 @@ export const KARAOKE_STYLE_VOICES: readonly KaraokeStyleVoiceContract[] = [
     style: 'robot',
     assetKey: 'voice.trasto.day07.estilo01',
     durationSeconds: 2.24,
-    authorized: false,
+    authorized: true,
     src: null,
   },
   {
     style: 'mouse',
     assetKey: 'voice.trasto.day07.estilo02',
     durationSeconds: 2.8,
-    authorized: false,
+    authorized: true,
     src: null,
   },
   {
     style: 'giant',
     assetKey: 'voice.trasto.day07.estilo03',
     durationSeconds: 3.04,
-    authorized: false,
+    authorized: true,
     src: null,
   },
   {
     style: 'sleepy',
     assetKey: 'voice.trasto.day07.estilo04',
     durationSeconds: 5.6,
-    authorized: false,
+    authorized: true,
     src: null,
   },
   {
     style: 'laugh',
     assetKey: 'voice.trasto.day07.estilo05',
     durationSeconds: 4.96,
-    authorized: false,
+    authorized: true,
     src: null,
   },
   {
     style: 'pop-star',
     assetKey: 'voice.trasto.day07.estilo06',
     durationSeconds: 4.64,
-    authorized: false,
+    authorized: true,
     src: null,
   },
 ]

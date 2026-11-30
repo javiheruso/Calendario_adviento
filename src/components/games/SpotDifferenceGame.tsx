@@ -1,4 +1,9 @@
 import { useState, type CSSProperties, type MouseEvent } from 'react'
+import {
+  playMissionHelp,
+  playMissionReaction,
+  playMissionSlot,
+} from '../../audio/audioPackBridge'
 import { getAsset } from '../../domain/assets'
 import {
   SPOT_DIFFERENCES,
@@ -8,6 +13,7 @@ import {
   isSpotDifferenceComplete,
   markSpotDifference,
   nextUnfoundSpot,
+  spotDifferenceCue,
   spotHintRect,
   type DifferenceSpot,
   type SpotDifferenceId,
@@ -15,6 +21,8 @@ import {
   type SpotZone,
 } from '../../domain/games/spotDifference'
 import { AssetGlyph } from '../AssetGlyph'
+import { MissionCompletionAction } from '../MissionCompletionAction'
+import { useMissionCompletion } from '../useMissionCompletion'
 import type { MissionGameProps } from './types'
 
 const ZONE_LABELS: Readonly<Record<SpotZone, string>> = {
@@ -132,7 +140,7 @@ function ScenePanel({
  * revealing the exact spot, and a single-image view is available for small
  * screens.
  */
-export function SpotDifferenceGame({ onComplete }: MissionGameProps) {
+export function SpotDifferenceGame({ mission, onComplete }: MissionGameProps) {
   const [state, setState] = useState<SpotDifferenceState>(() =>
     createSpotDifferenceState(),
   )
@@ -142,6 +150,7 @@ export function SpotDifferenceGame({ onComplete }: MissionGameProps) {
   const [feedback, setFeedback] = useState<string | null>(null)
   const found = foundSpotCount(state)
   const complete = isSpotDifferenceComplete(state)
+  const completion = useMissionCompletion(complete, onComplete)
 
   function markAt(x: number, y: number) {
     if (complete) {
@@ -151,18 +160,32 @@ export function SpotDifferenceGame({ onComplete }: MissionGameProps) {
     const outcome = markSpotDifference(state, x, y)
 
     if (outcome.result === 'miss') {
+      playMissionReaction(mission.day, 'error')
       setFeedback(MISS_MESSAGE)
       return
     }
 
     if (outcome.result === 'already-found') {
+      // A repeated hotspot never pronounces a new success line.
       setFeedback(ALREADY_MESSAGE)
       return
     }
 
+    const nextFound = foundSpotCount(outcome.state)
     setState(outcome.state)
     setHintSpot(null)
     setFeedback(FOUND_MESSAGE)
+
+    const cue = spotDifferenceCue(nextFound)
+
+    if (cue === 'complete') {
+      playMissionSlot(mission.day, 'complete')
+    } else if (cue === 'last') {
+      // One change remains: the last-change line replaces the generic success.
+      playMissionSlot(mission.day, 'last')
+    } else {
+      playMissionReaction(mission.day, 'success')
+    }
   }
 
   function markSpot(spot: DifferenceSpot) {
@@ -179,6 +202,7 @@ export function SpotDifferenceGame({ onComplete }: MissionGameProps) {
       return
     }
 
+    playMissionHelp(mission.day)
     setHintSpot(spot)
     setFeedback(`Prueba a mirar en ${ZONE_LABELS[spot.zone]}.`)
   }
@@ -279,9 +303,7 @@ export function SpotDifferenceGame({ onComplete }: MissionGameProps) {
           <p>
             <strong>¡Has encontrado las siete diferencias!</strong>
           </p>
-          <button type="button" className="button button--primary" onClick={onComplete}>
-            Continuar
-          </button>
+          <MissionCompletionAction completion={completion} />
         </div>
       ) : null}
     </div>

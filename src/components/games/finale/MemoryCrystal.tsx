@@ -162,11 +162,8 @@ export function MemoryCrystal({ onSolved }: CrystalProps) {
         <div className="game__complete" role="status">
           <p>
             <strong>¡Las tres secuencias están completas!</strong> La memoria de
-            Trasto ya brilla en el cristal.
+            Trasto ya brilla en el cristal. Pasar al cristal de la magia…
           </p>
-          <button type="button" className="button button--primary" onClick={onSolved}>
-            Pasar al cristal de la magia
-          </button>
         </div>
       ) : null}
     </section>

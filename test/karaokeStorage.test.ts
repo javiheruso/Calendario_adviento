@@ -487,9 +487,17 @@ test('only the 236 final MP3 files are published and karaoke audio stays local',
   assert.equal(KARAOKE_CONTENT_CONFIG.instrumentalPath, null)
   assert.equal(KARAOKE_CONTENT_CONFIG.guideVocalPath, null)
 
+  // The six reviewed style locutions are part of the published pack and are
+  // played by asset key; the carol base and lyric stay local and unauthorized.
   for (const voice of KARAOKE_STYLE_VOICES) {
-    assert.equal(voice.authorized, false)
+    assert.equal(voice.authorized, true)
     assert.equal(voice.src, null)
+    assert.ok(
+      relative.includes(
+        `assets/audio/final/locuciones/dia07-estilo0${KARAOKE_STYLE_VOICES.indexOf(voice) + 1}.mp3`,
+      ),
+      voice.assetKey,
+    )
   }
 
   assert.equal(

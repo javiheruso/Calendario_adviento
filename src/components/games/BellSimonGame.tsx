@@ -15,6 +15,8 @@ import {
   simonPressFeedback,
   type SimonProgress,
 } from '../../domain/games/bellSimon'
+import { MissionCompletionAction } from '../MissionCompletionAction'
+import { useMissionCompletion } from '../useMissionCompletion'
 import { BellStand, type BellDefinition, type BellFeedback } from './BellStand'
 import type { MissionGameProps } from './types'
 
@@ -47,6 +49,7 @@ export function BellSimonGame({ mission, onComplete }: MissionGameProps) {
 
   const sequence = currentSimonSequence(game, progress)
   const complete = isSimonComplete(progress)
+  const completion = useMissionCompletion(complete, onComplete)
 
   useEffect(() => {
     if (progress.phase !== 'showing') {
@@ -170,9 +173,7 @@ export function BellSimonGame({ mission, onComplete }: MissionGameProps) {
           <p>
             <strong>¡Las cinco rondas están superadas!</strong>
           </p>
-          <button type="button" className="button button--primary" onClick={onComplete}>
-            Continuar
-          </button>
+          <MissionCompletionAction completion={completion} />
         </div>
       ) : null}
     </div>

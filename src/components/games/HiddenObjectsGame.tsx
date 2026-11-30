@@ -15,6 +15,8 @@ import {
   type HiddenZone,
 } from '../../domain/games/hiddenObjects'
 import { AssetGlyph } from '../AssetGlyph'
+import { MissionCompletionAction } from '../MissionCompletionAction'
+import { useMissionCompletion } from '../useMissionCompletion'
 import type { MissionGameProps } from './types'
 
 interface ObjectMeta {
@@ -80,6 +82,7 @@ export function HiddenObjectsGame({ onComplete }: MissionGameProps) {
   const [feedback, setFeedback] = useState<string | null>(null)
   const found = foundHiddenObjectCount(state)
   const complete = isHiddenObjectsComplete(state)
+  const completion = useMissionCompletion(complete, onComplete)
 
   function findObject(object: HiddenObject) {
     if (complete) {
@@ -316,9 +319,7 @@ export function HiddenObjectsGame({ onComplete }: MissionGameProps) {
           <p>
             <strong>¡Has encontrado los seis objetos del taller!</strong>
           </p>
-          <button type="button" className="button button--primary" onClick={onComplete}>
-            Continuar
-          </button>
+          <MissionCompletionAction completion={completion} />
         </div>
       ) : null}
     </div>

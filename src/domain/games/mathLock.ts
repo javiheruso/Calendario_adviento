@@ -39,6 +39,23 @@ export const MATH_VALUES: MathValues = {
 /** The only value the child must discover; never rendered before it is solved. */
 export const MATH_HIDDEN_SYMBOL: MathSymbol = 'star'
 
+export interface MathEquation {
+  readonly terms: readonly MathTerm[]
+  readonly result: MathSymbol
+}
+
+/**
+ * The visual clue for the hidden star value: gift + star = tree. It carries no
+ * names or numbers; the child reads the illustrations and operators only.
+ */
+export const MATH_HIDDEN_EQUATION: MathEquation = {
+  terms: [
+    { symbol: 'gift', sign: 1 },
+    { symbol: 'star', sign: 1 },
+  ],
+  result: 'tree',
+}
+
 export const MATH_OPERATIONS: readonly MathOperation[] = [
   {
     id: 'tree-gift-star',

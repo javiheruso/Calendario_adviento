@@ -9,6 +9,7 @@ import {
   markSpotDifference,
   nextUnfoundSpot,
   pointInRect,
+  spotDifferenceCue,
   spotHintRect,
   type DifferenceSpot,
   type SpotDifferenceState,
@@ -67,6 +68,14 @@ test('taps outside every change are unlimited and never lose progress', () => {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     assert.equal(markSpotDifference(miss.state, 0.5, 0.03).result, 'miss')
   }
+})
+
+test('the sixth difference speaks the last one and the seventh closes the mission', () => {
+  assert.equal(spotDifferenceCue(0), 'success')
+  assert.equal(spotDifferenceCue(5), 'success')
+  assert.equal(spotDifferenceCue(6), 'last')
+  assert.equal(spotDifferenceCue(7), 'complete')
+  assert.equal(spotDifferenceCue(8), 'complete')
 })
 
 test('the mission completes only after all seven differences', () => {

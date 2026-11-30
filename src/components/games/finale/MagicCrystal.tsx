@@ -198,10 +198,8 @@ export function MagicCrystal({ onSolved }: CrystalProps) {
         <div className="game__complete" role="status">
           <p>
             <strong>¡Cristal de la magia encendido!</strong> El conjuro ha funcionado.
+            Encendiendo los tres cristales…
           </p>
-          <button type="button" className="button button--primary" onClick={onSolved}>
-            Encender los tres cristales
-          </button>
         </div>
       ) : null}
     </section>
