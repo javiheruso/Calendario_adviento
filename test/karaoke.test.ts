@@ -1,13 +1,16 @@
 import { test } from 'node:test'
 import { strict as assert } from 'node:assert'
 import {
+  DEFAULT_KARAOKE_TIMING,
   KARAOKE_CONTENT_CONFIG,
   KARAOKE_COUNTDOWN_SECONDS,
   KARAOKE_LINES,
   KARAOKE_LINE_SECONDS,
+  KARAOKE_MIN_SONG_SECONDS,
   KARAOKE_SONG_SECONDS,
   KARAOKE_STYLES,
   KARAOKE_STYLE_SECONDS,
+  KARAOKE_STYLE_VOICES,
   KARAOKE_TOTAL_SECONDS,
   activeKaraokeLine,
   activeKaraokeStyle,
@@ -17,11 +20,20 @@ import {
   karaokeCountdownValue,
   karaokePhase,
   karaokeSnapshot,
+  karaokeSnapshotAtSongSeconds,
   karaokeSongSeconds,
+  karaokeStateAtSongSeconds,
+  karaokeStyleVoice,
+  karaokeTimingIssues,
+  karaokeTimingSongSeconds,
+  karaokeTotalSeconds,
   nextKaraokeLine,
+  normalizeKaraokeTiming,
   resetKaraoke,
   startKaraoke,
+  type KaraokeTiming,
 } from '../src/domain/games/karaoke'
+import { karaokeStyleSourceFile } from '../src/domain/games/karaokeStyleVoices'
 import {
   KARAOKE_MIME_CANDIDATES,
   cameraConstraints,
@@ -176,4 +188,125 @@ test('recording capability reports missing browser APIs as playable fallbacks', 
   assert.equal(resolveRecordingCapability(true, true), 'ready')
   assert.equal(resolveRecordingCapability(false, true), 'no-user-media')
   assert.equal(resolveRecordingCapability(true, false), 'no-media-recorder')
+})
+
+test('the six definitive style locutions are declared but inactive', () => {
+  assert.equal(KARAOKE_STYLE_VOICES.length, 6)
+  assert.deepEqual(
+    KARAOKE_STYLE_VOICES.map((entry) => entry.style),
+    ['robot', 'mouse', 'giant', 'sleepy', 'laugh', 'pop-star'],
+  )
+
+  for (const entry of KARAOKE_STYLE_VOICES) {
+    assert.equal(entry.authorized, false)
+    assert.equal(entry.src, null)
+    assert.ok(entry.durationSeconds > 0)
+    assert.match(entry.assetKey, /^voice\.trasto\.day07\.estilo0[1-6]$/)
+    assert.match(
+      karaokeStyleSourceFile(entry.style),
+      /^locuciones\/dia07-estilo0[1-6]\.mp3$/,
+    )
+  }
+
+  assert.equal(karaokeStyleVoice('sleepy')?.durationSeconds, 5.6)
+  assert.equal(karaokeStyleVoice('robot')?.durationSeconds, 2.24)
+  assert.equal(karaokeStyleVoice('pop-star')?.durationSeconds, 4.64)
+})
+
+test('the approved timing validates and spans the 60–90 second window', () => {
+  assert.deepEqual(karaokeTimingIssues(DEFAULT_KARAOKE_TIMING), [])
+  assert.equal(karaokeTimingSongSeconds(DEFAULT_KARAOKE_TIMING), KARAOKE_SONG_SECONDS)
+  assert.equal(
+    karaokeTotalSeconds(DEFAULT_KARAOKE_TIMING),
+    KARAOKE_TOTAL_SECONDS,
+  )
+  assert.ok(karaokeTimingSongSeconds(DEFAULT_KARAOKE_TIMING) >= KARAOKE_MIN_SONG_SECONDS)
+})
+
+test('a custom phrase and style timing stays valid and drives the snapshot', () => {
+  const custom: KaraokeTiming = {
+    lines: KARAOKE_LINES.map((line, index) => ({
+      id: line.id,
+      startSeconds: index * 5,
+      endSeconds: (index + 1) * 5,
+    })),
+    styles: KARAOKE_STYLES.map((style, index) => ({
+      style: style.id,
+      startSeconds: index * 10,
+      endSeconds: (index + 1) * 10,
+    })),
+  }
+
+  assert.deepEqual(karaokeTimingIssues(custom), [])
+  assert.equal(karaokeTimingSongSeconds(custom), 60)
+  assert.equal(karaokeTotalSeconds(custom), 63)
+
+  const snapshot = karaokeSnapshotAtSongSeconds(5.1, custom)
+  assert.equal(snapshot.activeLine?.id, KARAOKE_LINES[1]?.id)
+  assert.equal(snapshot.style?.id, 'robot')
+
+  assert.equal(karaokeSnapshotAtSongSeconds(10, custom).style?.id, 'mouse')
+  assert.equal(karaokeSnapshotAtSongSeconds(30, custom).style?.id, 'sleepy')
+  assert.equal(karaokeSnapshotAtSongSeconds(60, custom).complete, true)
+})
+
+test('invalid timings are rejected and never replace the approved default', () => {
+  const overlapping: KaraokeTiming = {
+    ...DEFAULT_KARAOKE_TIMING,
+    lines: DEFAULT_KARAOKE_TIMING.lines.map((line, index) =>
+      index === 1 ? { ...line, startSeconds: 2 } : line,
+    ),
+  }
+  assert.ok(karaokeTimingIssues(overlapping).length > 0)
+
+  const short: KaraokeTiming = {
+    lines: KARAOKE_LINES.map((line, index) => ({
+      id: line.id,
+      startSeconds: index * 2,
+      endSeconds: (index + 1) * 2,
+    })),
+    styles: KARAOKE_STYLES.map((style, index) => ({
+      style: style.id,
+      startSeconds: index * 4,
+      endSeconds: (index + 1) * 4,
+    })),
+  }
+  assert.ok(
+    karaokeTimingIssues(short).some((issue) => issue.includes('al menos')),
+  )
+
+  const wrongStyleOrder: KaraokeTiming = {
+    ...DEFAULT_KARAOKE_TIMING,
+    styles: [...DEFAULT_KARAOKE_TIMING.styles].reverse(),
+  }
+  assert.ok(karaokeTimingIssues(wrongStyleOrder).length > 0)
+
+  assert.equal(
+    normalizeKaraokeTiming({
+      lines: [{ id: 'karaoke-line-1', startSeconds: 99, endSeconds: 1 }],
+      styles: [],
+    }),
+    DEFAULT_KARAOKE_TIMING,
+  )
+  assert.equal(normalizeKaraokeTiming('broken'), DEFAULT_KARAOKE_TIMING)
+})
+
+test('a real playback position drives lyric, style and completion', () => {
+  assert.equal(karaokeStateAtSongSeconds(0).elapsedSeconds, KARAOKE_COUNTDOWN_SECONDS)
+  assert.equal(
+    karaokeStateAtSongSeconds(KARAOKE_SONG_SECONDS + 50).elapsedSeconds,
+    KARAOKE_TOTAL_SECONDS,
+  )
+
+  assert.equal(
+    activeKaraokeLine(karaokeStateAtSongSeconds(6))?.id,
+    KARAOKE_LINES[1]?.id,
+  )
+  assert.equal(activeKaraokeStyle(karaokeStateAtSongSeconds(12))?.id, 'mouse')
+  assert.equal(activeKaraokeStyle(karaokeStateAtSongSeconds(60))?.id, 'pop-star')
+
+  const nearEnd = karaokeSnapshotAtSongSeconds(KARAOKE_SONG_SECONDS - 0.1)
+  assert.equal(nearEnd.complete, false)
+  assert.equal(karaokeSnapshotAtSongSeconds(KARAOKE_SONG_SECONDS).complete, true)
+  assert.equal(karaokeSnapshotAtSongSeconds(KARAOKE_SONG_SECONDS).progress, 1)
 })

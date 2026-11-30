@@ -1,6 +1,7 @@
 import { getAsset, type AssetId } from '../domain/assets'
 import { getDayStatus, getTodayMissionDay, isDayReleased } from '../domain/calendar'
 import { getMission } from '../domain/missions'
+import { isSpecial25Available } from '../domain/special25'
 import type {
   AppConfig,
   CalendarAccess,
@@ -40,6 +41,7 @@ interface CalendarGridProps {
   access: CalendarAccess
   now: Date
   onOpenDay: (day: MissionDay) => void
+  onOpenSpecial: () => void
 }
 
 export function CalendarGrid({
@@ -48,9 +50,11 @@ export function CalendarGrid({
   access,
   now,
   onOpenDay,
+  onOpenSpecial,
 }: CalendarGridProps) {
   const today = getTodayMissionDay(now)
   const seasonNotStarted = !access.adultPreview && !isDayReleased(1, now)
+  const specialAvailable = isSpecial25Available(now, access.adultPreview)
 
   return (
     <section className="calendar" aria-labelledby="calendar-title">
@@ -118,6 +122,31 @@ export function CalendarGrid({
           )
         })}
       </ul>
+
+      <section className="special25-spotlight" aria-labelledby="special25-spotlight-title">
+        <div className="special25-spotlight__art" aria-hidden="true">
+          <AssetGlyph asset={getAsset('special25.envelope')} label={false} />
+        </div>
+        <div className="special25-spotlight__body">
+          <p className="special25-spotlight__eyebrow">25 de diciembre</p>
+          <h3 id="special25-spotlight-title">El sobre mágico de Trasto</h3>
+          <p>
+            Un recuerdo digital independiente de las 24 misiones. No necesita estrellas y
+            no cambia el calendario.
+          </p>
+          <button
+            type="button"
+            className="button button--secondary"
+            data-special25
+            disabled={!specialAvailable}
+            onClick={onOpenSpecial}
+          >
+            {specialAvailable
+              ? 'Abrir el sobre mágico'
+              : 'Se abrirá el 25 de diciembre'}
+          </button>
+        </div>
+      </section>
     </section>
   )
 }

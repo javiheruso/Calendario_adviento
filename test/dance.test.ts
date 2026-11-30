@@ -54,7 +54,7 @@ test('the approved choreography keeps its exact cue times and labels', () => {
   )
 })
 
-test('the countdown starts on request and counts 3, 2, 1', () => {
+test('the countdown starts on request and counts 6 down to 1', () => {
   const ready = createDanceState()
   assert.equal(dancePhase(ready), 'ready')
   assert.equal(danceCountdownValue(ready), null)
@@ -63,11 +63,13 @@ test('the countdown starts on request and counts 3, 2, 1', () => {
   const started = startDance(ready)
   assert.equal(started.started, true)
   assert.equal(startDance(started), started, 'starting twice never resets the countdown')
-  assert.equal(danceCountdownValue(started), 3)
-  assert.equal(danceCountdownValue(advanceDance(started, 1)), 2)
-  assert.equal(danceCountdownValue(advanceDance(started, 2)), 1)
-  assert.equal(danceCountdownValue(advanceDance(started, 3)), null)
-  assert.equal(dancePhase(advanceDance(started, 3)), 'dancing')
+  assert.equal(DANCE_COUNTDOWN_SECONDS, 6, 'the window covers the 5.84 s locution')
+  assert.equal(danceCountdownValue(started), 6)
+  assert.equal(danceCountdownValue(advanceDance(started, 1)), 5)
+  assert.equal(danceCountdownValue(advanceDance(started, 2)), 4)
+  assert.equal(danceCountdownValue(advanceDance(started, 5)), 1)
+  assert.equal(danceCountdownValue(advanceDance(started, 6)), null)
+  assert.equal(dancePhase(advanceDance(started, 6)), 'dancing')
 })
 
 test('cues arrive at their exact approved boundaries', () => {
@@ -108,6 +110,6 @@ test('restarting repeats the whole choreography from the countdown', () => {
   assert.equal(restarted.started, true)
   assert.equal(restarted.elapsedSeconds, 0)
   assert.equal(dancePhase(restarted), 'countdown')
-  assert.equal(danceCountdownValue(restarted), 3)
+  assert.equal(danceCountdownValue(restarted), 6)
   assert.equal(danceSnapshot(restarted).progress, 0)
 })

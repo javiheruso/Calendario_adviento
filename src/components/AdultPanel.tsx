@@ -8,7 +8,10 @@ import {
   type DaySettings,
   type MissionDay,
 } from '../domain/types'
+import type { AlbumStore } from '../storage/albumStore'
 import { AudioSettingsSection } from './AudioSettingsSection'
+import { KaraokeSettingsSection } from './KaraokeSettingsSection'
+import { Special25AdultPhoto } from './Special25AdultPhoto'
 
 interface AdultPanelProps {
   config: AppConfig
@@ -30,6 +33,8 @@ interface AdultPanelProps {
   onLock: () => void
   onBackToChild: () => void
   onOpenAlbum: () => void
+  onPreviewSpecial: () => void
+  albumStore: AlbumStore
   onChangeAudio: (next: AudioPreferences) => void
   onTestAudio: () => void
   onStopAudio: () => void
@@ -153,6 +158,8 @@ export function AdultPanel({
   onLock,
   onBackToChild,
   onOpenAlbum,
+  onPreviewSpecial,
+  albumStore,
   onChangeAudio,
   onTestAudio,
   onStopAudio,
@@ -263,6 +270,26 @@ export function AdultPanel({
         </div>
       </section>
 
+      <section className="adult-section" aria-labelledby="adult-special25-title">
+        <h3 id="adult-special25-title">Especial del día 25</h3>
+        <p className="adult__footnote">
+          Disponible a partir del 25 de diciembre. Es independiente de las 24 misiones:
+          no pide completarlas y no concede estrellas. Aquí puedes preparar la foto de
+          Trasto con el regalo y previsualizar el especial.
+        </p>
+        <Special25AdultPhoto store={albumStore} />
+        <div className="adult__actions">
+          <button
+            type="button"
+            className="button button--secondary"
+            data-open-special25
+            onClick={onPreviewSpecial}
+          >
+            Previsualizar especial del día 25
+          </button>
+        </div>
+      </section>
+
       <AudioSettingsSection
         preferences={audioPreferences}
         snapshot={audioSnapshot}
@@ -271,6 +298,8 @@ export function AdultPanel({
         onTest={onTestAudio}
         onStop={onStopAudio}
       />
+
+      <KaraokeSettingsSection />
 
       <section className="adult-section" aria-labelledby="adult-days-title">
         <h3 id="adult-days-title">Pistas, escondites y desbloqueos</h3>

@@ -38,6 +38,8 @@ export function albumSourceLabel(source: string): string {
       return 'Grabación guardada desde una misión'
     case 'capture':
       return 'Foto hecha con la cámara en este dispositivo'
+    case 'special':
+      return 'Foto de Trasto preparada para el especial del día 25'
     default:
       return 'Importado desde la galería'
   }

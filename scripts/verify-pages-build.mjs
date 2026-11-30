@@ -77,6 +77,69 @@ function declaredImagePaths() {
   return [...paths].sort()
 }
 
+/**
+ * Reads every published final MP3 declared by the generated audio catalog. It
+ * also validates that the catalog still carries 236 rows with a positive
+ * duration, so a truncated regeneration cannot pass the build check.
+ */
+function declaredAudioPaths() {
+  const catalogPath = resolvePath(
+    projectRoot,
+    'src/domain/publishedAudioAssets.ts',
+  )
+  const source = readFileSync(catalogPath, 'utf8')
+  const rows = [
+    ...source.matchAll(
+      /key:\s*'([^']+)',\s*src:\s*'([^']+\.mp3)',\s*durationSeconds:\s*([0-9.]+)/g,
+    ),
+  ]
+
+  if (rows.length !== 236) {
+    fail(
+      `The published audio catalog must declare 236 MP3 rows, found ${rows.length}.`,
+    )
+  }
+
+  const paths = rows.map((match) => match[2])
+  const invalidDurations = rows.filter((match) => !(Number(match[3]) > 0))
+
+  if (invalidDurations.length > 0) {
+    fail(
+      `The published audio catalog has invalid durations: ${invalidDurations
+        .map((match) => match[1])
+        .join(', ')}`,
+    )
+  }
+
+  if (new Set(paths).size !== 236) {
+    fail('The published audio catalog contains duplicate paths.')
+  }
+
+  return [...paths].sort()
+}
+
+/** Every file under `dist/`, relative to it. */
+function distFiles() {
+  const found = []
+
+  function walk(relative) {
+    for (const entry of readdirSync(resolvePath(distDir, relative), {
+      withFileTypes: true,
+    })) {
+      const child = relative ? `${relative}/${entry.name}` : entry.name
+
+      if (entry.isDirectory()) {
+        walk(child)
+      } else {
+        found.push(child)
+      }
+    }
+  }
+
+  walk('')
+  return found
+}
+
 function contentTypeFor(filePath) {
   return MIME_TYPES[extname(filePath).toLowerCase()] ?? 'application/octet-stream'
 }
@@ -202,10 +265,81 @@ try {
     )
   }
 
+  const declaredAudio = declaredAudioPaths()
+  const missingAudio = declaredAudio.filter(
+    (audioPath) => !existsSync(resolvePath(distDir, audioPath)),
+  )
+
+  if (missingAudio.length > 0) {
+    fail(
+      `The audio catalog declares files that are missing from dist/: ${missingAudio.join(', ')}`,
+    )
+  }
+
+  const files = distFiles()
+  const builtAudio = files.filter((file) => file.toLowerCase().endsWith('.mp3'))
+  const unexpectedAudio = builtAudio.filter(
+    (file) => !declaredAudio.includes(file),
+  )
+
+  if (builtAudio.length !== 236 || unexpectedAudio.length > 0) {
+    fail(
+      `dist/ must contain exactly the 236 declared MP3 files; found ${builtAudio.length}${unexpectedAudio.length > 0 ? ` with unexpected ${unexpectedAudio.join(', ')}` : ''}.`,
+    )
+  }
+
+  const forbidden = files.filter((file) => {
+    const lower = file.toLowerCase()
+    return (
+      lower.endsWith('.zip') ||
+      lower.endsWith('.readme.md') ||
+      lower === 'assets/audio/final/manifest.json' ||
+      lower.startsWith('assets/audio/final/') &&
+        (lower.includes('readme') || lower.endsWith('manifest.json'))
+    )
+  })
+
+  if (forbidden.length > 0) {
+    fail(`dist/ must not publish private pack files: ${forbidden.join(', ')}`)
+  }
+
+  // The app publishes artwork, MP3s and code only. A private photo, family
+  // recording, document or archive must never slip into the Pages artifact.
+  const PRIVATE_EXTENSIONS = new Set([
+    '.zip',
+    '.md',
+    '.txt',
+    '.json',
+    '.env',
+    '.pem',
+    '.key',
+    '.jpg',
+    '.jpeg',
+    '.png',
+    '.gif',
+    '.mp4',
+    '.mov',
+    '.webm',
+    '.wav',
+    '.m4a',
+    '.aac',
+    '.ogg',
+  ])
+  const privateFiles = files.filter((file) =>
+    PRIVATE_EXTENSIONS.has(extname(file).toLowerCase()),
+  )
+
+  if (privateFiles.length > 0) {
+    fail(
+      `dist/ must not contain private media or documents: ${privateFiles.join(', ')}`,
+    )
+  }
+
   const requestedPaths = [...new Set([
     base,
     ...references,
     ...declaredAssets.map((assetPath) => `${base}${assetPath}`),
+    ...declaredAudio.map((audioPath) => `${base}${audioPath}`),
   ])]
 
   server = createDistServer()
@@ -227,12 +361,14 @@ try {
   }
 
   console.log(
-    `Verified ${requestedPaths.length} URLs under ${origin}${base} (${declaredAssets.length} catalog images).`,
+    `Verified ${requestedPaths.length} URLs under ${origin}${base} (${declaredAssets.length} catalog images, ${declaredAudio.length} catalog MP3 files).`,
   )
   console.log(
     `The production bundle references the ${SHELL_ASSET_FILES.length} primary shell final assets.`,
   )
-  console.log('The Pages base path, local assets and every declared catalog image resolve correctly.')
+  console.log(
+    'The Pages base path, every declared catalog image and all 236 final MP3 files resolve correctly; no ZIP, manifest or README is published.',
+  )
 } catch (error) {
   console.error(`verify:pages failed: ${error.message}`)
   process.exitCode = 1

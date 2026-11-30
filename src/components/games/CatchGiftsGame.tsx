@@ -1,4 +1,5 @@
-import { useEffect, useState, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { playAudioAsset, playMissionSlot } from '../../audio/audioPackBridge'
 import { getAsset, type AssetId } from '../../domain/assets'
 import {
   CATCH_TARGET,
@@ -32,6 +33,21 @@ function giftAsset(id: number): AssetId {
 export function CatchGiftsGame({ onComplete }: MissionGameProps) {
   const [state, setState] = useState<CatchGameState>(() => createCatchGame())
   const complete = isCatchGameComplete(state)
+  const previousCaught = useRef(0)
+
+  useEffect(() => {
+    if (state.caught > previousCaught.current) {
+      playAudioAsset('effect.gift')
+    }
+
+    previousCaught.current = state.caught
+
+    if (state.caught === 5) {
+      playMissionSlot(12, 'progress', 0)
+    } else if (state.caught === 10) {
+      playMissionSlot(12, 'progress', 1)
+    }
+  }, [state.caught])
 
   useEffect(() => {
     if (complete) {

@@ -1,11 +1,11 @@
 /**
  * Day 1 elf dance rules.
  *
- * The approved choreography runs after a short countdown and issues a cue at
- * 04/08/12/16/20/24/28/32/36/40/44/48 seconds. The approved 32→36 gap is the
- * musical pause: the statue cue stays active for four seconds and no new cue is
- * issued until 36. A short celebration follows the final 48-second pose, then
- * the sequence can complete.
+ * The approved choreography runs after the definitive countdown locution and
+ * issues a cue at 04/08/12/16/20/24/28/32/36/40/44/48 seconds. The approved
+ * 32→36 gap is the musical pause: the statue cue stays active for four seconds
+ * and no new cue is issued until 36. A short celebration follows the final
+ * 48-second pose, then the sequence can complete.
  *
  * The timeline is pure and deterministic. It never requests camera, microphone
  * or audio files, so the mission is playable with provisional artwork only.
@@ -30,7 +30,13 @@ export interface DanceCue {
   readonly kind: DanceCueKind
 }
 
-export const DANCE_COUNTDOWN_SECONDS = 3
+/**
+ * The definitive `dia01-cuenta-atras` locution lasts 5.84 s and the manifest
+ * requires measuring it and starting the music afterwards without cutting the
+ * voice. The window is rounded up to six seconds so the last tick can never
+ * overlap the first music beat.
+ */
+export const DANCE_COUNTDOWN_SECONDS = 6
 export const DANCE_MUSIC_END_SECONDS = 48
 export const DANCE_CELEBRATION_SECONDS = 4
 export const DANCE_STATUE_HOLD_SECONDS = 4

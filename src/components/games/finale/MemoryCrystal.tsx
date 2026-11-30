@@ -1,5 +1,10 @@
 import { useEffect, useState } from 'react'
 import {
+  playBell,
+  playAudioAsset,
+  playMissionSlot,
+} from '../../../audio/audioPackBridge'
+import {
   beginSimonInput,
   createSimonProgress,
   currentSimonSequence,
@@ -51,7 +56,12 @@ export function MemoryCrystal({ onSolved }: CrystalProps) {
     let elapsed = LEAD_IN_MS
 
     for (const note of sequence) {
-      timers.push(window.setTimeout(() => setActiveBell(note), elapsed))
+      timers.push(
+        window.setTimeout(() => {
+          setActiveBell(note)
+          playBell(note)
+        }, elapsed),
+      )
       timers.push(window.setTimeout(() => setActiveBell(null), elapsed + NOTE_ON_MS))
       elapsed += NOTE_ON_MS + NOTE_GAP_MS
     }
@@ -59,6 +69,7 @@ export function MemoryCrystal({ onSolved }: CrystalProps) {
     timers.push(
       window.setTimeout(() => {
         setActiveBell(null)
+        playMissionSlot(24, 'turn')
         setProgress((current) => beginSimonInput(current))
       }, elapsed + 200),
     )
@@ -87,6 +98,7 @@ export function MemoryCrystal({ onSolved }: CrystalProps) {
       return
     }
 
+    playBell(note)
     const outcome = pressSimonBell(game, progress, note)
     setProgress(outcome.progress)
 
@@ -98,6 +110,9 @@ export function MemoryCrystal({ onSolved }: CrystalProps) {
 
     if (outcome.result === 'failed') {
       setActiveBell(null)
+      playAudioAsset('voice.trasto.day24.memoria-error')
+    } else if (outcome.result === 'round-complete') {
+      playAudioAsset('voice.trasto.day24.memoria-ronda')
     }
   }
 

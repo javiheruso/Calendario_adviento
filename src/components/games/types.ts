@@ -2,6 +2,7 @@ import type {
   AlbumSaveOutcome,
   SaveRecordingToAlbumInput,
 } from '../../domain/album'
+import type { AudioPreferences } from '../../domain/audioPreferences'
 import type { MissionDefinition } from '../../domain/types'
 
 /**
@@ -18,6 +19,11 @@ export interface MissionGameProps {
    * media must not request permissions when this is false.
    */
   readonly cameraEnabled?: boolean
+  /**
+   * Device audio preferences. Games that play media outside the shared manager
+   * (day 7 instrumental) apply the same master volume and mute rules.
+   */
+  readonly audioPreferences?: AudioPreferences
   readonly onComplete: () => void
   /** Optional album writer for games that can record media (currently day 7). */
   readonly onSaveRecording?: (

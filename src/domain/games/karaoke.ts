@@ -99,6 +99,74 @@ export const KARAOKE_STYLES: readonly KaraokeStyle[] = [
   },
 ]
 
+/**
+ * Contract for the six definitive style locutions.
+ *
+ * The approved MP3 package is still pending specific authorization, so every
+ * entry declares `authorized: false` and `src: null`. Durations come from the
+ * reviewed package manifest; `sleepy` keeps its original 5.6 seconds. The
+ * reviewed file name lives in `karaokeStyleVoices.ts`, which no component
+ * imports, so no MP3 path reaches the production bundle.
+ */
+export interface KaraokeStyleVoiceContract {
+  readonly style: KaraokeStyleId
+  readonly assetKey: string
+  readonly durationSeconds: number
+  readonly authorized: false
+  readonly src: null
+}
+
+export const KARAOKE_STYLE_VOICES: readonly KaraokeStyleVoiceContract[] = [
+  {
+    style: 'robot',
+    assetKey: 'voice.trasto.day07.estilo01',
+    durationSeconds: 2.24,
+    authorized: false,
+    src: null,
+  },
+  {
+    style: 'mouse',
+    assetKey: 'voice.trasto.day07.estilo02',
+    durationSeconds: 2.8,
+    authorized: false,
+    src: null,
+  },
+  {
+    style: 'giant',
+    assetKey: 'voice.trasto.day07.estilo03',
+    durationSeconds: 3.04,
+    authorized: false,
+    src: null,
+  },
+  {
+    style: 'sleepy',
+    assetKey: 'voice.trasto.day07.estilo04',
+    durationSeconds: 5.6,
+    authorized: false,
+    src: null,
+  },
+  {
+    style: 'laugh',
+    assetKey: 'voice.trasto.day07.estilo05',
+    durationSeconds: 4.96,
+    authorized: false,
+    src: null,
+  },
+  {
+    style: 'pop-star',
+    assetKey: 'voice.trasto.day07.estilo06',
+    durationSeconds: 4.64,
+    authorized: false,
+    src: null,
+  },
+]
+
+export function karaokeStyleVoice(
+  style: KaraokeStyleId,
+): KaraokeStyleVoiceContract | undefined {
+  return KARAOKE_STYLE_VOICES.find((entry) => entry.style === style)
+}
+
 export interface KaraokeLine {
   readonly id: string
   readonly startSeconds: number
@@ -138,6 +206,233 @@ export const KARAOKE_LINES: readonly KaraokeLine[] = PROVISIONAL_LYRICS.map(
     style: line.style,
   }),
 )
+
+export const KARAOKE_MIN_SONG_SECONDS = 60
+export const KARAOKE_MAX_SONG_SECONDS = 90
+
+/** Editable start/end of one authorized lyric phrase. The text is not editable. */
+export interface KaraokeLineTiming {
+  readonly id: string
+  readonly startSeconds: number
+  readonly endSeconds: number
+}
+
+/** Editable window for each of the six style orders, in the approved order. */
+export interface KaraokeStyleTiming {
+  readonly style: KaraokeStyleId
+  readonly startSeconds: number
+  readonly endSeconds: number
+}
+
+export interface KaraokeTiming {
+  readonly lines: readonly KaraokeLineTiming[]
+  readonly styles: readonly KaraokeStyleTiming[]
+}
+
+/** Default timing keeps the approved 72-second, six-style structure. */
+export const DEFAULT_KARAOKE_TIMING: KaraokeTiming = {
+  lines: KARAOKE_LINES.map((line) => ({
+    id: line.id,
+    startSeconds: line.startSeconds,
+    endSeconds: line.endSeconds,
+  })),
+  styles: KARAOKE_STYLES.map((style, index) => ({
+    style: style.id,
+    startSeconds: index * KARAOKE_STYLE_SECONDS,
+    endSeconds: (index + 1) * KARAOKE_STYLE_SECONDS,
+  })),
+}
+
+/** Song length derived from the latest phrase or style boundary. */
+export function karaokeTimingSongSeconds(timing: KaraokeTiming): number {
+  const ends = [
+    ...timing.lines.map((line) => line.endSeconds),
+    ...timing.styles.map((style) => style.endSeconds),
+  ].filter((value) => Number.isFinite(value) && value > 0)
+
+  return ends.length > 0 ? Math.max(...ends) : 0
+}
+
+export function karaokeTotalSeconds(timing: KaraokeTiming): number {
+  return KARAOKE_COUNTDOWN_SECONDS + karaokeTimingSongSeconds(timing)
+}
+
+/** Joins the fixed lyric text with the editable phrase windows. */
+export function karaokeTimingLines(timing: KaraokeTiming): KaraokeLine[] {
+  return KARAOKE_LINES.map((line) => {
+    const override = timing.lines.find((candidate) => candidate.id === line.id)
+
+    return override
+      ? {
+          ...line,
+          startSeconds: override.startSeconds,
+          endSeconds: override.endSeconds,
+        }
+      : line
+  })
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value)
+}
+
+/**
+ * Returns every reason the timing cannot be used. The adult panel shows these
+ * messages and refuses to save; storage falls back to the approved default.
+ */
+export function karaokeTimingIssues(timing: KaraokeTiming): string[] {
+  const issues: string[] = []
+  const expectedLineIds = KARAOKE_LINES.map((line) => line.id)
+  const expectedStyleIds = KARAOKE_STYLES.map((style) => style.id)
+
+  if (timing.lines.length !== expectedLineIds.length) {
+    issues.push('Debe haber exactamente una entrada de tiempo por frase de la letra.')
+  }
+
+  timing.lines.forEach((line, index) => {
+    const expected = expectedLineIds[index]
+
+    if (line.id !== expected) {
+      issues.push(`La frase ${index + 1} no coincide con la letra autorizada.`)
+    }
+
+    if (
+      !isFiniteNumber(line.startSeconds) ||
+      !isFiniteNumber(line.endSeconds) ||
+      line.startSeconds < 0 ||
+      line.endSeconds <= line.startSeconds
+    ) {
+      issues.push(`La frase ${index + 1} necesita un inicio y un final válidos.`)
+    }
+
+    if (
+      isFiniteNumber(line.endSeconds) &&
+      line.endSeconds > KARAOKE_MAX_SONG_SECONDS
+    ) {
+      issues.push(
+        `La frase ${index + 1} termina después del máximo de ${KARAOKE_MAX_SONG_SECONDS} s.`,
+      )
+    }
+
+    if (index > 0) {
+      const previous = timing.lines[index - 1]
+
+      if (previous && line.startSeconds < previous.endSeconds) {
+        issues.push(`La frase ${index + 1} se solapa con la anterior.`)
+      }
+    }
+  })
+
+  if (timing.styles.length !== expectedStyleIds.length) {
+    issues.push('Debe haber exactamente un cambio para cada uno de los seis estilos.')
+  }
+
+  timing.styles.forEach((style, index) => {
+    const expected = expectedStyleIds[index]
+
+    if (style.style !== expected) {
+      issues.push(`El cambio de estilo ${index + 1} no sigue el orden aprobado.`)
+    }
+
+    if (
+      !isFiniteNumber(style.startSeconds) ||
+      !isFiniteNumber(style.endSeconds) ||
+      style.startSeconds < 0 ||
+      style.endSeconds <= style.startSeconds
+    ) {
+      issues.push(`El estilo ${index + 1} necesita un inicio y un final válidos.`)
+    }
+
+    if (
+      isFiniteNumber(style.endSeconds) &&
+      style.endSeconds > KARAOKE_MAX_SONG_SECONDS
+    ) {
+      issues.push(
+        `El estilo ${index + 1} termina después del máximo de ${KARAOKE_MAX_SONG_SECONDS} s.`,
+      )
+    }
+
+    if (index > 0) {
+      const previous = timing.styles[index - 1]
+
+      if (previous && style.startSeconds < previous.endSeconds) {
+        issues.push(`El cambio de estilo ${index + 1} se solapa con el anterior.`)
+      }
+    }
+  })
+
+  const songSeconds = karaokeTimingSongSeconds(timing)
+
+  if (songSeconds < KARAOKE_MIN_SONG_SECONDS) {
+    issues.push(
+      `La canción debe durar al menos ${KARAOKE_MIN_SONG_SECONDS} s; ahora dura ${songSeconds} s.`,
+    )
+  }
+
+  if (songSeconds > KARAOKE_MAX_SONG_SECONDS) {
+    issues.push(
+      `La canción no puede durar más de ${KARAOKE_MAX_SONG_SECONDS} s; ahora dura ${songSeconds} s.`,
+    )
+  }
+
+  return issues
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function finiteOr(value: unknown, fallback: number): number {
+  return isFiniteNumber(value) ? value : fallback
+}
+
+function readTimingList(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is Record<string, unknown> => isRecord(entry))
+    : []
+}
+
+/**
+ * Loads persisted timing defensively. A malformed or out-of-range snapshot
+ * returns the approved default instead of rendering a broken lyric.
+ */
+export function normalizeKaraokeTiming(value: unknown): KaraokeTiming {
+  if (!isRecord(value)) {
+    return DEFAULT_KARAOKE_TIMING
+  }
+
+  const lineEntries = readTimingList(value.lines)
+  const styleEntries = readTimingList(value.styles)
+
+  const candidate: KaraokeTiming = {
+    lines: DEFAULT_KARAOKE_TIMING.lines.map((fallback) => {
+      const entry = lineEntries.find((item) => item.id === fallback.id)
+
+      return entry
+        ? {
+            id: fallback.id,
+            startSeconds: finiteOr(entry.startSeconds, fallback.startSeconds),
+            endSeconds: finiteOr(entry.endSeconds, fallback.endSeconds),
+          }
+        : fallback
+    }),
+    styles: DEFAULT_KARAOKE_TIMING.styles.map((fallback) => {
+      const entry = styleEntries.find((item) => item.style === fallback.style)
+
+      return entry
+        ? {
+            style: fallback.style,
+            startSeconds: finiteOr(entry.startSeconds, fallback.startSeconds),
+            endSeconds: finiteOr(entry.endSeconds, fallback.endSeconds),
+          }
+        : fallback
+    }),
+  }
+
+  return karaokeTimingIssues(candidate).length === 0
+    ? candidate
+    : DEFAULT_KARAOKE_TIMING
+}
 
 export interface KaraokeState {
   readonly started: boolean
@@ -182,12 +477,19 @@ export function resetKaraoke(): KaraokeState {
  * Advances the timeline. Before the start button, invalid deltas or reaching
  * the end are no-ops, so completion can never be skipped or duplicated.
  */
-export function advanceKaraoke(state: KaraokeState, deltaSeconds: number): KaraokeState {
+export function advanceKaraoke(
+  state: KaraokeState,
+  deltaSeconds: number,
+  timing: KaraokeTiming = DEFAULT_KARAOKE_TIMING,
+): KaraokeState {
   if (!state.started || !Number.isFinite(deltaSeconds) || deltaSeconds <= 0) {
     return state
   }
 
-  const next = Math.min(KARAOKE_TOTAL_SECONDS, state.elapsedSeconds + deltaSeconds)
+  const next = Math.min(
+    karaokeTotalSeconds(timing),
+    state.elapsedSeconds + deltaSeconds,
+  )
 
   if (next === state.elapsedSeconds) {
     return state
@@ -196,14 +498,20 @@ export function advanceKaraoke(state: KaraokeState, deltaSeconds: number): Karao
   return { ...state, elapsedSeconds: next }
 }
 
-export function karaokeSongSeconds(state: KaraokeState): number {
+export function karaokeSongSeconds(
+  state: KaraokeState,
+  timing: KaraokeTiming = DEFAULT_KARAOKE_TIMING,
+): number {
   if (!state.started) {
     return 0
   }
 
   return Math.max(
     0,
-    Math.min(KARAOKE_SONG_SECONDS, state.elapsedSeconds - KARAOKE_COUNTDOWN_SECONDS),
+    Math.min(
+      karaokeTimingSongSeconds(timing),
+      state.elapsedSeconds - KARAOKE_COUNTDOWN_SECONDS,
+    ),
   )
 }
 
@@ -221,7 +529,10 @@ export function karaokeCountdownValue(state: KaraokeState): number | null {
   return Math.min(KARAOKE_COUNTDOWN_SECONDS, Math.max(1, Math.ceil(remaining)))
 }
 
-export function karaokePhase(state: KaraokeState): KaraokePhase {
+export function karaokePhase(
+  state: KaraokeState,
+  timing: KaraokeTiming = DEFAULT_KARAOKE_TIMING,
+): KaraokePhase {
   if (!state.started) {
     return 'ready'
   }
@@ -230,32 +541,41 @@ export function karaokePhase(state: KaraokeState): KaraokePhase {
     return 'countdown'
   }
 
-  if (state.elapsedSeconds < KARAOKE_TOTAL_SECONDS) {
+  if (state.elapsedSeconds < karaokeTotalSeconds(timing)) {
     return 'singing'
   }
 
   return 'complete'
 }
 
-function lineAtSongSeconds(songSeconds: number): KaraokeLine | null {
+function lineAtSongSeconds(
+  songSeconds: number,
+  timing: KaraokeTiming,
+): KaraokeLine | null {
   return (
-    KARAOKE_LINES.find(
+    karaokeTimingLines(timing).find(
       (line) => songSeconds >= line.startSeconds && songSeconds < line.endSeconds,
     ) ?? null
   )
 }
 
 /** Current lyric only while the song is actually playing. */
-export function activeKaraokeLine(state: KaraokeState): KaraokeLine | null {
-  if (karaokePhase(state) !== 'singing') {
+export function activeKaraokeLine(
+  state: KaraokeState,
+  timing: KaraokeTiming = DEFAULT_KARAOKE_TIMING,
+): KaraokeLine | null {
+  if (karaokePhase(state, timing) !== 'singing') {
     return null
   }
 
-  return lineAtSongSeconds(karaokeSongSeconds(state))
+  return lineAtSongSeconds(karaokeSongSeconds(state, timing), timing)
 }
 
-export function nextKaraokeLine(state: KaraokeState): KaraokeLine | null {
-  const active = activeKaraokeLine(state)
+export function nextKaraokeLine(
+  state: KaraokeState,
+  timing: KaraokeTiming = DEFAULT_KARAOKE_TIMING,
+): KaraokeLine | null {
+  const active = activeKaraokeLine(state, timing)
 
   if (!active) {
     return null
@@ -267,38 +587,86 @@ export function nextKaraokeLine(state: KaraokeState): KaraokeLine | null {
 }
 
 /** Style shown only while the song is playing; null on ready/countdown/complete. */
-export function activeKaraokeStyle(state: KaraokeState): KaraokeStyle | null {
-  if (karaokePhase(state) !== 'singing') {
+export function activeKaraokeStyle(
+  state: KaraokeState,
+  timing: KaraokeTiming = DEFAULT_KARAOKE_TIMING,
+): KaraokeStyle | null {
+  if (karaokePhase(state, timing) !== 'singing') {
     return null
   }
 
-  const songSeconds = karaokeSongSeconds(state)
-  const index = Math.min(
-    KARAOKE_STYLES.length - 1,
-    Math.floor(songSeconds / KARAOKE_STYLE_SECONDS),
+  const songSeconds = karaokeSongSeconds(state, timing)
+  const block = timing.styles.find(
+    (style) => songSeconds >= style.startSeconds && songSeconds < style.endSeconds,
   )
 
-  return KARAOKE_STYLES[index] ?? null
+  if (!block) {
+    return null
+  }
+
+  return KARAOKE_STYLES.find((style) => style.id === block.style) ?? null
 }
 
-export function isKaraokeComplete(state: KaraokeState): boolean {
-  return karaokePhase(state) === 'complete'
+export function isKaraokeComplete(
+  state: KaraokeState,
+  timing: KaraokeTiming = DEFAULT_KARAOKE_TIMING,
+): boolean {
+  return karaokePhase(state, timing) === 'complete'
 }
 
 /** Fraction of the countdown + song timeline. */
-export function karaokeProgress(state: KaraokeState): number {
-  return Math.min(1, Math.max(0, state.elapsedSeconds / KARAOKE_TOTAL_SECONDS))
+export function karaokeProgress(
+  state: KaraokeState,
+  timing: KaraokeTiming = DEFAULT_KARAOKE_TIMING,
+): number {
+  const total = karaokeTotalSeconds(timing)
+
+  if (total <= 0) {
+    return 0
+  }
+
+  return Math.min(1, Math.max(0, state.elapsedSeconds / total))
 }
 
-export function karaokeSnapshot(state: KaraokeState): KaraokeSnapshot {
+export function karaokeSnapshot(
+  state: KaraokeState,
+  timing: KaraokeTiming = DEFAULT_KARAOKE_TIMING,
+): KaraokeSnapshot {
   return {
-    phase: karaokePhase(state),
+    phase: karaokePhase(state, timing),
     countdown: karaokeCountdownValue(state),
-    songSeconds: karaokeSongSeconds(state),
-    activeLine: activeKaraokeLine(state),
-    nextLine: nextKaraokeLine(state),
-    style: activeKaraokeStyle(state),
-    complete: isKaraokeComplete(state),
-    progress: karaokeProgress(state),
+    songSeconds: karaokeSongSeconds(state, timing),
+    activeLine: activeKaraokeLine(state, timing),
+    nextLine: nextKaraokeLine(state, timing),
+    style: activeKaraokeStyle(state, timing),
+    complete: isKaraokeComplete(state, timing),
+    progress: karaokeProgress(state, timing),
   }
+}
+
+/**
+ * Builds a started state from a real playback position. The component uses it
+ * to keep the lyric, style and countdown derived from the instrumental clock
+ * instead of an independent wall-clock tick.
+ */
+export function karaokeStateAtSongSeconds(
+  songSeconds: number,
+  timing: KaraokeTiming = DEFAULT_KARAOKE_TIMING,
+): KaraokeState {
+  const songLength = karaokeTimingSongSeconds(timing)
+  const safeSongSeconds = Number.isFinite(songSeconds)
+    ? Math.min(songLength, Math.max(0, songSeconds))
+    : 0
+
+  return {
+    started: true,
+    elapsedSeconds: KARAOKE_COUNTDOWN_SECONDS + safeSongSeconds,
+  }
+}
+
+export function karaokeSnapshotAtSongSeconds(
+  songSeconds: number,
+  timing: KaraokeTiming = DEFAULT_KARAOKE_TIMING,
+): KaraokeSnapshot {
+  return karaokeSnapshot(karaokeStateAtSongSeconds(songSeconds, timing), timing)
 }

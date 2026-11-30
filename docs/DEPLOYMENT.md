@@ -1,6 +1,8 @@
 # Deploy to GitHub Pages
 
-The app is a static Vite build with no backend, so GitHub Pages can host it directly. A GitHub Actions workflow builds `dist/` with `npm ci` and publishes it with the official Pages actions. Nothing in the repository was committed, pushed, authenticated or deployed for this setup.
+The app is a static Vite build with no backend, so GitHub Pages can host it directly. A GitHub Actions workflow builds `dist/` with `npm ci` and publishes it with the official Pages actions. The 236 final MP3 files live under `public/assets/audio/final/` and are copied into `dist/` like the artwork; they follow the same `VITE_BASE_PATH` as every other static asset. Publication of this audio is an owner decision with contractual review of the ElevenLabs provenance still pending; it is not a claim of provider approval.
+
+Nothing in the repository was committed, pushed, authenticated or deployed for this setup.
 
 ## Quick path
 
@@ -39,7 +41,7 @@ GitHub Pages project sites are served from `https://<owner>.github.io/<repositor
 | Custom domain | `/` | Set `VITE_BASE_PATH: /` on the build step |
 | Local development or portable build | `./` when `VITE_BASE_PATH` is unset | None |
 
-`vite.config.ts` normalises the value, so `my-repo`, `/my-repo` and `/my-repo/` all produce `/my-repo/`. The public asset resolver already uses `import.meta.env.BASE_URL`, so artwork under `public/` follows the same base.
+`vite.config.ts` normalises the value, so `my-repo`, `/my-repo` and `/my-repo/` all produce `/my-repo/`. The public asset resolver already uses `import.meta.env.BASE_URL`, so artwork and the 236 MP3 files under `public/` follow the same base.
 
 To override the base for a non-project site, edit the build step:
 
@@ -124,7 +126,7 @@ npm test
 npm run lint
 ```
 
-`npm run verify:pages` builds with the Pages base, serves `dist/` under `/<repository>/` with a temporary local HTTP server and requests the page plus every local asset referenced by `index.html`. It exits non-zero if a reference escapes the base or returns a non-200 status. Without an argument it uses the project folder name.
+`npm run verify:pages` builds with the Pages base, serves `dist/` under `/<repository>/` with a temporary local HTTP server and requests the page plus every local asset referenced by `index.html`. It also reads `src/domain/publishedAudioAssets.ts` and checks that `dist/` contains exactly the 236 declared MP3 files, that all 236 URLs return 200, and that no ZIP, manifest or package README is present. It exits non-zero if a reference escapes the base or returns a non-200 status. Without an argument it uses the project folder name.
 
 `npm run build` without `VITE_BASE_PATH` keeps the relative base and still works for local preview. `npm test` and `npm run lint` are independent of the deployment. To preview the exact Pages artifact after the check, run `VITE_BASE_PATH=/<repository>/ npm run preview` and open the printed sub-path.
 
@@ -133,6 +135,7 @@ npm run lint
 | Symptom | Likely cause | Fix |
 |---------|--------------|-----|
 | Blank page, assets return 404 | Build base does not match the Pages path | Run `npm run verify:pages -- <repository>`; check the `VITE_BASE_PATH` value in the workflow |
+| Some audio cues stay silent | One MP3 failed to load or the key is missing | Check the failing `assets/audio/final/...` URL returns 200; the game stays playable, so this is not a blocking failure |
 | Deploy job fails with a Pages error | Pages source is not GitHub Actions | Set **Settings → Pages → Source** to **GitHub Actions** and re-run |
 | Deploy fails with a permission error | Organization policy blocks the token permissions | Allow Pages deployment/read-write workflow permissions for the repository |
 | Camera prompt never appears | Not a secure context, or permission already denied | Use the HTTPS Pages URL; reset the site permission in the browser settings |
@@ -147,7 +150,8 @@ No `.nojekyll` file is needed: the Actions artifact deployment does not run Jeky
 - [ ] Repository pushed with `dist/`, `node_modules/` and `test/.build/` excluded.
 - [ ] Pages source set to **GitHub Actions**.
 - [ ] Workflow run is green and the `deploy` job prints the site URL.
-- [ ] `npm run verify:pages -- <repository>` passes locally.
+- [ ] `npm run verify:pages -- <repository>` passes locally, including 236 MP3 files and no published ZIP/manifest.
+- [ ] The published audio decision is recorded as owner-authorized with contractual review pending; no provider approval is claimed.
 - [ ] `npm run build`, `npm test` and `npm run lint` pass locally.
 - [ ] HTTPS padlock is present and **Enforce HTTPS** is enabled when available.
 - [ ] PIN, album save and camera flows work on the deployed URL.

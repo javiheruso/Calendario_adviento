@@ -9,6 +9,7 @@ import {
   buildAlbumZipManifest,
   formatByteSize,
   groupAlbumMediaByDay,
+  isAlbumDay,
   resolveAlbumMediaType,
   sanitizeAlbumFileName,
   sortAlbumMedia,
@@ -128,6 +129,31 @@ test('metadata is built only after validating day, size, date, id and type', () 
   )
 })
 
+test('the album accepts day 25 only as the independent special day', () => {
+  assert.equal(isAlbumDay(1), true)
+  assert.equal(isAlbumDay(24), true)
+  assert.equal(isAlbumDay(25), true)
+  assert.equal(isAlbumDay(26), false)
+  assert.equal(isAlbumDay(0), false)
+  assert.equal(isAlbumDay(7.5), false)
+
+  const built = buildAlbumMediaMetadata(
+    {
+      day: 25,
+      mimeType: 'image/jpeg',
+      fileName: null,
+      byteSize: 2048,
+      source: 'special',
+    },
+    { id: 'special25-trasto-photo', now: NOW },
+  )
+
+  assert.equal(built.day, 25)
+  assert.equal(built.source, 'special')
+  assert.equal(built.kind, 'photo')
+  assert.equal(built.fileName, 'foto-trasto-dia-25.jpg')
+})
+
 test('camera captures keep their source and day-first fallback name', () => {
   const built = buildAlbumMediaMetadata(
     {
@@ -182,6 +208,7 @@ test('ZIP manifest uses unique day and kind names with zero padding', () => {
       fileName: 'b.webm',
     }),
     metadata({ id: 'v2', day: 7, kind: 'video', mimeType: 'video/quicktime' }),
+    metadata({ id: 's1', day: 25, kind: 'photo', mimeType: 'image/jpeg' }),
   ]
 
   const manifest = buildAlbumZipManifest(entries)
@@ -191,6 +218,7 @@ test('ZIP manifest uses unique day and kind names with zero padding', () => {
   assert.equal(byId.get('p2'), 'dia-07/foto-01.png')
   assert.equal(byId.get('v1'), 'dia-07/video-01.webm')
   assert.equal(byId.get('v2'), 'dia-07/video-02.mov')
+  assert.equal(byId.get('s1'), 'dia-25/foto-01.jpg')
 })
 
 test('archive name, README and byte formatting are stable for the UI', () => {

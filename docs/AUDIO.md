@@ -1,6 +1,6 @@
 # Audio system: catalog, manager and preferences
 
-The app now has a reusable audio layer for music, voice and effects. It ships without final audio: music and effects use clearly labelled synthesized placeholders, and voice entries stay silent until a recorded narration exists. No third-party music, network service, backend or dependency was added, and no game depends on audio to be playable.
+The app has a reusable audio layer for music, voice and effects. The 236 reviewed MP3 files are now published as versioned static assets under `public/assets/audio/final/` and served in production through the same base path as the artwork. The owner authorized this publication even though contractual review of the ElevenLabs provenance is still pending; that is an owner decision, not a provider approval. No third-party music service, network API, backend or dependency was added, and no game depends on audio to be playable. Trasto's explicit welcome, calendar/mission/mystery music, the all-24-stars fanfare, the game cues and the six day 25 special cues all use the final files in production. The synthesized catalog remains only as a fallback if a published key is unavailable.
 
 ## Quick path
 
@@ -15,7 +15,14 @@ The app now has a reusable audio layer for music, voice and effects. It ships wi
 | File | Responsibility |
 |------|----------------|
 | `src/domain/audioCatalog.ts` | Central catalog for music, voice and effects. Pure data, no Web Audio or DOM |
+| `src/domain/audioEvents.ts` | Semantic event ids mapped to catalog cues for moments the app already models |
+| `src/domain/audioTimeline.ts` | Pure single-voice timing rules: declared windows, duplicate suppression and queue decisions |
 | `src/domain/audioPreferences.ts` | Preference shape, defensive normalization, capability probe and the pure `resolveAudioMix` gain rules |
+| `src/domain/audioPackBoundary.ts` | Mapping policy: 7 explicit unmapped rows, slot derivation, specific-before-common resolution, welcome/music-surface policy, day-24 gift rule and exact day 25 keys. Pure and path-free |
+| `src/domain/publishedAudioAssets.ts` | Generated catalog of the 236 published MP3 files: `asset_key`, Pages-safe `public/`-relative path and verified duration |
+| `src/audio/audioPackRuntime.ts` | Resolves semantic moments against the published catalog and plays the final MP3 through the manager |
+| `src/audio/audioPackBridge.ts` | App-facing seam: final MP3 first, synthesized cue only when a published key is unavailable |
+| `scripts/verify-pages-build.mjs` | Verifies the built Pages artifact: 236 MP3 files, no ZIP/manifest, every catalog URL resolves |
 | `src/storage/audioPreferences.ts` | Versioned `localStorage` snapshot for device preferences |
 | `src/audio/audioManager.ts` | The only Web Audio adapter: context lifecycle, playback, ducking, scopes, cleanup and fallback messages |
 | `src/audio/useAudioSnapshot.ts` | React subscription to manager status and notices |
@@ -31,7 +38,7 @@ The app now has a reusable audio layer for music, voice and effects. It ships wi
 | Shape | Use | Current examples |
 |-------|-----|------------------|
 | `tones` | Provisional synthesized music and effects | `music.ambient`, `music.celebration`, `effect.bell.do`…`fa`, `effect.success`, `effect.celebration`, `effect.ui.tap` |
-| `file` | Future licensed recording or music, loaded from `public/` | None yet; the shape is implemented and tested by contract |
+| `file` | Published recording or music, loaded from `public/` | None in this fallback catalog; the 236 final files live in `PUBLISHED_AUDIO_ASSETS` |
 | `silent` | Placeholder where a recorded human voice will go | `voice.trasto.welcome`, `voice.trasto.celebrate` |
 
 Rules:
@@ -40,108 +47,94 @@ Rules:
 - Ids keep their channel prefix: `music.*`, `voice.*`, `effect.*`.
 - A silent voice entry keeps the text equivalent on screen; it never pretends to narrate.
 - Provisional tones validate the pipeline. They must not be presented as final music or as a replacement for a licensed recording.
+- No `file` entry is active in the fallback catalog. The 236 final MP3 files are published through `src/domain/publishedAudioAssets.ts`, each with a `public/`-relative, Pages-safe `src` and a verified duration. A decoded buffer remains authoritative at runtime.
+- The package README, private manifest, per-file hashes, source notes and approval metadata are **not** published. Only the 236 audio files and the path/duration catalog are public.
+- `audioEntryDurationSeconds` returns the tone span, a declared file duration or `null` for a silent placeholder. It never invents an audible length for silence.
 
-### Replacing a provisional entry
+### Event contract
 
-Change only the catalog entry:
+`src/domain/audioEvents.ts` maps semantic events to catalog cues, so callers do not depend on a cue id:
 
-```ts
-'voice.trasto.welcome': {
-  kind: 'file',
-  channel: 'voice',
-  provisional: false,
-  label: 'Trasto welcome narration',
-  src: 'assets/audio/final/voice/trasto-welcome.mp3',
-},
-```
+| Event | Cue | Delivery | Backed by |
+|-------|-----|----------|-----------|
+| `mission.complete` | `effect.success` | effect | `App.tsx`, after a successful mission transition |
+| `gift.confirmed` | `effect.celebration` | effect | `App.tsx`, after the star is saved |
+| `audio.test` | `effect.success` | effect | Parental **Sonido** test button |
 
-The manager resolves the path through Vite's base URL, loads it on first use, caches the decoded buffer, and keeps the game silent with a clear notice if the file fails. Components never build audio paths themselves.
+Only moments the code or the current specification already models are listed. Unmapped assets stay in [`AUDIO_MAPPING_REVIEW.md`](./AUDIO_MAPPING_REVIEW.md) until the owner approves a functional mapping. Replacing a cue later changes the catalog entry and, if needed, the event target; the UI does not change.
 
-## Manager lifecycle
+## Published final pack
 
-| Rule | Behaviour |
-|------|-----------|
-| User gesture first | `AudioContext` is created only from `unlock()` or a playback call made inside a click, tap or key press |
-| Autoplay policy | A suspended context is resumed on the next interaction; a blocked context reports a message instead of throwing into the UI |
-| Unsupported browser | A missing `AudioContext` marks audio `unsupported`; every mission stays playable |
-| Effects | Fire-and-forget: callers never await playback, and a failed effect cannot block game logic |
-| Music | One cue at a time; starting another replaces it, and a looping tone pattern is stopped by its handle |
-| Voice | Voice playback marks a source as active, so the music channel ducks |
-| Ducking | Music drops to `MUSIC_DUCKING_GAIN` (0.25) only while a voice is audible; a disabled voice channel or muted master never ducks music |
-| Scopes | `enterScope` / `exitScope` associate audio with a mission; leaving stops only that scope |
-| Cleanup | `MissionAudioScope` stops mission audio on unmount; the app shell calls `stopAll` on unmount; `dispose` closes the context |
-| Asset failure | Missing, blocked or undecodable files keep playback silent and emit a clear, non-blocking message |
+The owner authorized publishing the 236 final MP3 files even with contractual review of
+the ElevenLabs provenance still pending. This section records the owner decision; it does
+**not** claim provider approval or a completed legal review.
 
-## Preferences and mixing
+| Concern | Behaviour |
+|---|---|
+| Source | The private reviewed package stays outside the repository. Only its 236 MP3 files were copied to `public/assets/audio/final/`; the ZIP, README and manifest were not. |
+| Published paths | `assets/audio/final/<campanas|efectos|locuciones|musicas>/<name>.mp3`, all lowercase ASCII, no spaces or accents |
+| Catalog | `src/domain/publishedAudioAssets.ts` lists 236 `asset_key` → `src` → `durationSeconds` rows, sorted by key |
+| Integrity | Every published file was checked against the source ZIP with SHA-256 and byte size before the build; the result is 236/236 matches |
+| Production | The runtime reads the static catalog; each MP3 is fetched only when its cue plays, under Vite's Pages base path |
+| Build and Pages | `npm run verify:pages -- <repo>` asserts 236 MP3 files in `dist/`, every catalog URL returns 200, and no ZIP, manifest or private README is present |
+| Fallback | A missing key or failed download stays silent and never blocks a mission; synthesized cues cover the legacy event ids |
+| Bells | The final bell MP3 plays when present; otherwise the synthesized `effect.bell.*` tone |
+| Git | Only the 236 MP3 files and the generated catalog are tracked. No ZIP or private metadata is committed. |
 
-Preferences are device settings, separate from mission progress:
+Mapping rules in `audioPackBoundary.ts`:
 
-```ts
-interface AudioPreferences {
-  muted: boolean      // child silence control
-  music: boolean
-  voice: boolean
-  effects: boolean
-  volume: number      // 0–1, rounded to two decimals
-}
-```
-
-`resolveAudioMix` is the single source of truth. The manager applies its three results to three gain nodes, so these paths cannot disagree:
-
-- master mute;
-- per-channel enable/disable;
-- master volume;
-- voice ducking;
-- a corrupt stored snapshot (normalized back to defaults).
-
-## UI surfaces
-
-| Surface | Controls | Boundary |
-|---------|----------|----------|
-| Child audio bar | One silence button, one volume slider, short status note if audio is unavailable | No hints, hiding places, album files or channel internals |
-| Parental **Sonido** section | Music, voice, effects, silence, volume, test tone, stop all | Behind the existing PIN; never exposes album media |
-| Mission | Optional success and celebration effects on explicit completion clicks | Game rules and success conditions are unchanged |
-
-## Failure modes
-
-| Failure | User-visible result | Game impact |
-|---------|---------------------|-------------|
-| No Web Audio API | “Este navegador no puede reproducir audio…” in the audio controls | None; every mission remains playable |
-| Autoplay blocked | A message asks for a sound-button interaction | None |
-| Context suspended later | A message asks for another interaction | None |
-| Audio file missing or blocked | A short notice says the activity continues in silence | None |
-| Voice placeholder | Silent by design; text equivalent stays on screen | None |
-| Preference save rejected | The parental section warns that settings apply only for the session | None |
-
-## Tests and verification
-
-`npm test` covers:
-
-- catalog channel coverage, provisional entries, id prefixes, tone bounds and silent-entry notes;
-- preference defaults, corrupt input, volume clamping and rounding;
-- every mixing path: mute, channel toggles, volume, ducking and “disabled voice must not duck”;
-- capability decisions for unsupported, gesture-gated and already-running contexts;
-- preference storage round-trip, unknown schema, corrupt JSON and save failure.
-
-Not covered by automation: real browser autoplay policy, real decoded files, actual speaker output and device-specific suspension. Those checks live in [`QA_AUDIO.md`](./QA_AUDIO.md).
+- 229 published keys have a documented event or an approved fallback; the 7 keys in
+  `UNMAPPED_AUDIO_REASONS` are published and catalogued but deliberately answer no event.
+- A day-specific locution always beats the cross-cutting common set. Common success,
+  error and hint rows are used only when the compatible day-specific cue is missing; the
+  queue and rotation keep reactions from piling up.
+- Day 24 plays `regalo-encontrado-completo` only when `stars >= total`; otherwise it
+  plays the short variant (review decision D10).
+- The welcome locution never autoplays: the calendar card asks for an explicit click and
+  keeps a visible replay button.
+- `music.ambient` covers the calendar, `music.mission` the normal missions, `music.mystery`
+  the mystery set (days 14, 20, 22 and 24) and `music.celebration` the all-24-stars
+  moment. Day 1 keeps `music.dance` and day 18 starts no music during its sequences.
+- The day 25 special has its own events: four locutions, the magic envelope effect and
+  `music.finale`.
 
 ## Pending limits
 
-- Voice cues are silent placeholders; recorded narration is still pending.
-- Music cues are synthesized placeholders; the final licensed music and authorized carol are still pending.
-- No background music starts automatically. The app exposes the manager and cues, but the final mixing decision per mission belongs to the audio-content phase.
-- Game components were not modified. The only playback wired in this slice is the app-level success and celebration effects on explicit completion clicks.
-- Real-device audio QA is pending.
+- The 236 final MP3 files are published. Contractual review of the ElevenLabs provenance
+  remains pending; publication is an owner decision, not a provider approval.
+- The six day 7 style locutions remain inactive contracts with `authorized: false`; the
+  karaoke instrumental and lyric are still an adult local choice, not published.
+- 7 published assets deliberately have no compatible event: `common.arbol-completo` (the
+  fanfare covers that moment), day 08 help/error, day 13 jokes and day 20/22 help. They
+  are catalogued and served but never trigger an invented event.
+- D13 is resolved by measurement: the 5.840 s day 1 countdown locution plays from the
+  start button and is never truncated. The countdown window is six seconds, so the
+  music starts only after the locution ends.
+- The day 7 instrumental remains a local adult choice, never a catalog entry.
+- Real-device audio QA (speakers, autoplay, suspension, ducking on a real device) is
+  still pending; see [`QA_AUDIO.md`](./QA_AUDIO.md).
+- The earlier native-review blocker is not claimed as resolved; this owner publication
+  decision does not rewrite that separate review record.
 
 ## Checklist
 
 - [x] Central music, voice and effects catalog with provisional entries.
+- [x] Semantic event contract for the cue moments already wired.
 - [x] Context created or resumed only from a user interaction.
 - [x] Local music, voice, effects and volume preferences.
+- [x] One voice at a time, duplicate suppression and a bounded queue.
 - [x] Music attenuation while a voice is audible.
+- [x] Music, effect and view transitions never cut a locution.
 - [x] Non-blocking effects.
 - [x] Mission-scope cleanup on exit and app cleanup on unmount.
 - [x] Silent fallback with a clear notice for browser, autoplay and asset failures.
 - [x] Accessible parental controls and a simple child silence/volume surface.
-- [x] Domain, capability and storage tests.
-- [ ] Recorded narration, licensed music and real-device QA.
+- [x] Domain, capability, timing and storage tests.
+- [x] Published final pack: 236 MP3 files under `public/assets/audio/final/`, 229 mapped
+      or covered by an approved fallback, 7 explicit unmapped, verified durations,
+      synthesized fallback for a missing key and the six day 25 special cues in production.
+- [x] Explicit welcome with replay, approved calendar/mission/mystery/celebration music
+      and common-locution fallback precedence.
+- [x] Reward return waits for the reviewed gift locution instead of cutting it.
+- [x] Recorded narration and music published by owner decision (contractual review pending).
+- [ ] Real-device audio QA and contractual review closed.

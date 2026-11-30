@@ -8,7 +8,7 @@ import {
 import { getAsset } from '../domain/assets'
 import { getTodayMissionDay } from '../domain/calendar'
 import { getMission } from '../domain/missions'
-import { MISSION_DAYS, type MissionDay } from '../domain/types'
+import { MISSION_DAYS, SPECIAL_DAY, type MissionDay } from '../domain/types'
 import { AlbumStorageError } from '../storage/albumDb'
 import type { AlbumStore } from '../storage/albumStore'
 import {
@@ -604,7 +604,10 @@ export function AlbumPanel({ store, cameraEnabled, onBack, onLock }: AlbumPanelP
                 aria-labelledby={`album-day-${group.day}`}
               >
                 <h4 id={`album-day-${group.day}`}>
-                  Día {group.day} · {getMission(group.day)?.title ?? 'Misión'}
+                  Día {group.day} ·{' '}
+                  {group.day === SPECIAL_DAY
+                    ? 'Especial de Navidad'
+                    : (getMission(group.day)?.title ?? 'Misión')}
                 </h4>
                 <p className="album-day__meta">
                   {group.entries.length} recuerdo(s) · {formatByteSize(group.byteSize)}

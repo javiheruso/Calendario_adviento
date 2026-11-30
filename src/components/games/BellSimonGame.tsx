@@ -1,5 +1,10 @@
 import { useEffect, useState } from 'react'
 import {
+  playBell,
+  playMissionReaction,
+  playMissionSlot,
+} from '../../audio/audioPackBridge'
+import {
   beginSimonInput,
   createSimonGame,
   createSimonProgress,
@@ -33,7 +38,8 @@ const FEEDBACK_MS = 420
  * during it. The four final bell images sit on the stand's rings; playback and
  * a correct/wrong press only add illumination and a short sway.
  */
-export function BellSimonGame({ onComplete }: MissionGameProps) {
+export function BellSimonGame({ mission, onComplete }: MissionGameProps) {
+  const day = mission.day
   const [game] = useState(() => createSimonGame())
   const [progress, setProgress] = useState<SimonProgress>(() => createSimonProgress(game))
   const [activeBell, setActiveBell] = useState<number | null>(null)
@@ -51,7 +57,12 @@ export function BellSimonGame({ onComplete }: MissionGameProps) {
     let elapsed = LEAD_IN_MS
 
     for (const note of sequence) {
-      timers.push(window.setTimeout(() => setActiveBell(note), elapsed))
+      timers.push(
+        window.setTimeout(() => {
+          setActiveBell(note)
+          playBell(note)
+        }, elapsed),
+      )
       timers.push(
         window.setTimeout(() => setActiveBell(null), elapsed + NOTE_ON_MS),
       )
@@ -61,6 +72,7 @@ export function BellSimonGame({ onComplete }: MissionGameProps) {
     timers.push(
       window.setTimeout(() => {
         setActiveBell(null)
+        playMissionSlot(day, 'turn')
         setProgress((current) => beginSimonInput(current))
       }, elapsed + 200),
     )
@@ -71,7 +83,7 @@ export function BellSimonGame({ onComplete }: MissionGameProps) {
       }
       setActiveBell(null)
     }
-  }, [progress.phase, progress.round, sequence])
+  }, [day, progress.phase, progress.round, sequence])
 
   useEffect(() => {
     if (!feedback) {
@@ -82,11 +94,18 @@ export function BellSimonGame({ onComplete }: MissionGameProps) {
     return () => window.clearTimeout(timer)
   }, [feedback])
 
+  useEffect(() => {
+    if (progress.phase === 'showing' && progress.round === game.rounds.length - 1) {
+      playMissionSlot(day, 'last')
+    }
+  }, [day, progress.phase, progress.round, game.rounds.length])
+
   function pressBell(note: number) {
     if (progress.phase !== 'input') {
       return
     }
 
+    playBell(note)
     const outcome = pressSimonBell(game, progress, note)
     setProgress(outcome.progress)
 
@@ -98,6 +117,12 @@ export function BellSimonGame({ onComplete }: MissionGameProps) {
 
     if (outcome.result === 'failed') {
       setActiveBell(null)
+      playMissionReaction(day, 'error')
+    } else if (
+      outcome.result === 'round-complete' ||
+      outcome.result === 'game-complete'
+    ) {
+      playMissionReaction(day, 'success')
     }
   }
 

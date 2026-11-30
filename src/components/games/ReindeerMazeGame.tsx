@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { playAudioAsset, playMissionSlot } from '../../audio/audioPackBridge'
 import { getAsset, type AssetId } from '../../domain/assets'
 import {
   REINDEER_CARROT_COUNT,
@@ -149,6 +150,11 @@ export function ReindeerMazeGame({ onComplete }: MissionGameProps) {
 
     stateRef.current = next
     setState(next)
+
+    if (next.collected.length > current.collected.length) {
+      playAudioAsset('effect.carrot')
+      playMissionSlot(4, 'collect', current.collected.length)
+    }
 
     if (direction === 'left') {
       setFacing('left')

@@ -117,7 +117,7 @@ test('celebration and success audio run only after a successful save', () => {
   const confirmIndex = source.indexOf('onConfirmGift={() => {')
   const savedIndex = source.indexOf('const saved = handleConfirmGift()', confirmIndex)
   const celebrationAudioIndex = source.indexOf(
-    "audioManager.playEffect('effect.celebration')",
+    'playGiftConfirmed(',
     confirmIndex,
   )
 
@@ -129,13 +129,13 @@ test('celebration and success audio run only after a successful save', () => {
   )
   assert.match(
     source,
-    /if \(saved\) \{\s*audioManager\.playEffect\('effect\.celebration'\)\s*\}/,
+    /if \(saved && !alreadyFound\) \{\s*playGiftConfirmed\(/,
   )
 
   const completeIndex = source.indexOf('onCompleteMission={() => {')
   const completeSaveIndex = source.indexOf('if (updateProgress(next))', completeIndex)
   const successAudioIndex = source.indexOf(
-    "audioManager.playEffect('effect.success')",
+    'playMissionComplete(view.day)',
     completeIndex,
   )
 
@@ -166,4 +166,61 @@ test('the mobile frame and new game layouts exist in the stylesheet', () => {
 
   assert.match(css, /\.app__logo-image\s*\{[^}]*width:\s*min\(58%/)
   assert.match(css, /overflow-x:\s*clip/)
+})
+
+test('the day 25 special stays independent, local and media-safe', () => {
+  const panel = readSource('components/Special25Panel.tsx')
+  const photoStep = readSource('components/Special25PhotoStep.tsx')
+  const adultPhoto = readSource('components/Special25AdultPhoto.tsx')
+  const calendar = readSource('components/CalendarGrid.tsx')
+  const app = readSource('App.tsx')
+  const css = readFileSync(CSS_PATH, 'utf8')
+
+  assert.match(calendar, /isSpecial25Available/)
+  assert.match(calendar, /data-special25/)
+  assert.match(calendar, /No necesita estrellas/)
+
+  assert.match(app, /special-25/)
+  assert.match(app, /Special25AudioScope/)
+  assert.match(app, /<Special25Panel/)
+
+  // No mission progress write and no star from the special.
+  assert.doesNotMatch(panel, /completeMission|confirmGiftFound|countStars|earnStar/)
+  assert.match(panel, /day: SPECIAL_DAY/)
+  assert.match(panel, /store\.save\(/)
+  assert.match(panel, /playSpecialEvent\('special\.photo-received'\)/)
+  assert.match(panel, /SPECIAL25_FAREWELL_WITHOUT_PHOTO/)
+  assert.match(panel, /SPECIAL25_PHYSICAL_KEEPSAKE_NOTE/)
+  assert.doesNotMatch(panel, /audioManager/)
+  assert.doesNotMatch(panel, /fetch\(|XMLHttpRequest|sendBeacon|WebSocket/)
+
+  // Camera and gallery are explicit, and every exit stops tracks.
+  assert.match(photoStep, /getUserMedia/)
+  assert.match(photoStep, /track\.stop\(\)/)
+  assert.match(photoStep, /releaseCamera/)
+  assert.match(photoStep, /cameraEnabled/)
+  assert.match(photoStep, /resolveAlbumMediaType/)
+  assert.doesNotMatch(photoStep, /fetch\(|XMLHttpRequest|sendBeacon|WebSocket/)
+
+  // Adult configuration is local and reversible.
+  assert.match(adultPhoto, /saveSpecialTrastoPhoto/)
+  assert.match(adultPhoto, /removeSpecialTrastoPhoto/)
+  assert.match(adultPhoto, /revokeObjectURL/)
+  assert.match(adultPhoto, /special25\.letter/)
+  assert.match(adultPhoto, /special25\.diploma/)
+  assert.doesNotMatch(adultPhoto, /fetch\(|XMLHttpRequest|sendBeacon|WebSocket/)
+
+  for (const selector of [
+    '.special25-spotlight',
+    '.special25-envelope',
+    '.special25-photo',
+    '.special25-sending',
+    '.special25-memory',
+    '.special25-farewell',
+    '.special25-adult',
+  ]) {
+    assert.ok(css.includes(selector), `${selector} must be styled`)
+  }
+
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*\.special25-sending__magic/)
 })

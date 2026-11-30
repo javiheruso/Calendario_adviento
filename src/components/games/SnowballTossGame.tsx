@@ -1,4 +1,9 @@
 import { useState } from 'react'
+import {
+  playAudioAsset,
+  playMissionReaction,
+  playMissionSlot,
+} from '../../audio/audioPackBridge'
 import { getAsset } from '../../domain/assets'
 import {
   SNOWBALL_HITS_TO_WIN,
@@ -18,6 +23,24 @@ import type { MissionGameProps } from './types'
  */
 export function SnowballTossGame({ onComplete }: MissionGameProps) {
   const [state, setState] = useState(createSnowballState)
+
+  function markThrow(inside: boolean) {
+    playAudioAsset('effect.snowball')
+
+    if (inside) {
+      playMissionReaction(5, 'success')
+    } else {
+      playAudioAsset('effect.error')
+      playMissionReaction(5, 'error')
+    }
+
+    setState((current) => recordSnowballThrow(current, inside))
+  }
+
+  function retryRound() {
+    playMissionSlot(5, 'retry')
+    setState(resetSnowballRound())
+  }
   const won = state.phase === 'won'
   const lost = state.phase === 'round-lost'
   const left = snowballsLeft(state)
@@ -66,7 +89,7 @@ export function SnowballTossGame({ onComplete }: MissionGameProps) {
             <button
               type="button"
               className="snowball-mark snowball-mark--inside"
-              onClick={() => setState((current) => recordSnowballThrow(current, true))}
+              onClick={() => markThrow(true)}
             >
               <span className="snowball-mark__glyph" aria-hidden="true">
                 <AssetGlyph asset={getAsset('game.snowball.hit')} label={false} />
@@ -76,7 +99,7 @@ export function SnowballTossGame({ onComplete }: MissionGameProps) {
             <button
               type="button"
               className="snowball-mark snowball-mark--outside"
-              onClick={() => setState((current) => recordSnowballThrow(current, false))}
+              onClick={() => markThrow(false)}
             >
               <span className="snowball-mark__glyph" aria-hidden="true">
                 <AssetGlyph asset={getAsset('game.snowball.miss')} label={false} />
@@ -96,7 +119,7 @@ export function SnowballTossGame({ onComplete }: MissionGameProps) {
           <button
             type="button"
             className="button button--secondary"
-            onClick={() => setState(resetSnowballRound())}
+            onClick={retryRound}
           >
             Probar otra ronda
           </button>

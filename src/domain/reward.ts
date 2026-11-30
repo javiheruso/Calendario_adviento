@@ -14,6 +14,26 @@ export const STAR_EARNED_EVENT = 'advent:star-earned'
 /** Delay between a saved star and the automatic return to the calendar. */
 export const REWARD_RETURN_DELAY_MS = 1800
 
+/** Safety margin after a voice's declared end before changing screens. */
+export const REWARD_RETURN_VOICE_TAIL_MS = 200
+
+/**
+ * Delays the automatic return until the active and queued reviewed locutions
+ * finish. The base delay keeps the celebration visible even when no voice is
+ * playing, and a voice never truncates a screen transition.
+ */
+export function resolveRewardReturnDelay(
+  baseDelayMs: number,
+  voiceBusyMs: number,
+  tailMs: number = REWARD_RETURN_VOICE_TAIL_MS,
+): number {
+  const base = Number.isFinite(baseDelayMs) ? Math.max(0, baseDelayMs) : 0
+  const busy = Number.isFinite(voiceBusyMs) ? Math.max(0, voiceBusyMs) : 0
+  const tail = Number.isFinite(tailMs) ? Math.max(0, tailMs) : 0
+
+  return busy > 0 ? Math.max(base, busy + tail) : base
+}
+
 export interface StarEarnedDetail {
   readonly day: number
   readonly stars: number

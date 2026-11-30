@@ -7,8 +7,7 @@
  * touches storage by itself. The caller freezes the shot, asks for explicit
  * confirmation, and only then writes the blob through the album store.
  */
-import { resolveAlbumMediaType } from './album'
-import type { MissionDay } from './types'
+import { resolveAlbumMediaType, type AlbumDay } from './album'
 
 /** JPEG is widely supported by `canvas.toBlob` and keeps captures small. */
 export const PHOTO_CAPTURE_MIME = 'image/jpeg'
@@ -181,7 +180,7 @@ function extensionForMimeType(mimeType: string): string {
 
 /** Day-first, timestamped name used for downloads and the album card. */
 export function photoCaptureFileName(
-  day: MissionDay,
+  day: AlbumDay,
   mimeType: string,
   now: Date = new Date(),
 ): string {

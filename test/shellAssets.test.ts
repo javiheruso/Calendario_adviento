@@ -31,6 +31,10 @@ const REQUIRED_SHELL_ASSETS: Readonly<Record<string, readonly string[]>> = {
   'components/MissionPanel.tsx': ['ui.frame.general', 'brand.trasto.explains'],
   'components/StarTree.tsx': ['ui.tree', 'ui.star', 'ui.star.off'],
   'components/AlbumPanel.tsx': ['album.book'],
+  'components/Special25AdultPhoto.tsx': [
+    'special25.letter',
+    'special25.diploma',
+  ],
 }
 
 function readSource(relativePath: string): string {

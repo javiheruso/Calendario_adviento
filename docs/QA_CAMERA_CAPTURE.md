@@ -50,6 +50,11 @@ This checklist verifies the adult-only capture flow added to the private album: 
 | C21 | Parental switch off for album capture | In the adult panel disable "Permitir cámara y grabación opcional", then open the album capture section | A clear disabled notice appears; no permission prompt is shown; the capture form is absent; gallery import still works |
 | C22 | Parental switch off for day 7 | With the switch off, open day 7 in preview or child mode and start the song | No camera checkbox, preview or permission prompt appears; the song and mission complete normally |
 | C23 | Late camera request after song exit | Throttle CPU or add latency to `getUserMedia`, enable recording, start the song, then let the song finish or leave the mission before permission resolves | The camera indicator never stays on; any late stream tracks stop immediately; no preview attaches to the finished session |
+| C24 | Day 25 adult Trasto photo | Unlock the panel, open the day 25 section and load a photo; preview it, replace it and delete it with confirmation | The preview updates on each action; replacement keeps one day 25 album record; deletion removes only the Trasto photo; every failure is reported honestly |
+| C25 | Day 25 child camera and gallery | Open the day 25 special from the calendar, press «Hacer una foto», capture and preview; then repeat with «Elegir de la galería» | Both paths show a preview; the camera stops after capture; «Repetir» clears the preview and opens a fresh choice; no album record exists before the explicit send |
+| C26 | Day 25 send and album memory | Press «Enviar al Polo Norte» after choosing a photo | The local animation runs, the child photo appears in the day 25 album group, both photos are shown as the memory and no network request appears |
+| C27 | Day 25 no-photo path | From the message or photo step press «Terminar sin enviar foto» | The farewell appears, no album record is written and the physical letter/diploma notice remains visible |
+| C28 | Day 25 camera permission, switch and cleanup | Repeat C9, C10, C12, C15 and C21 inside the day 25 special | The same notices and fallbacks apply; the gallery and no-photo path remain usable; no camera indicator stays on |
 
 ## Evidence template
 
@@ -60,7 +65,7 @@ Device:
 OS and version:
 Browser and version:
 Secure context (localhost/HTTPS):
-Tests executed: C1–C23
+Tests executed: C1–C28
 Result per test:
 Failures and console errors:
 Screenshots or recordings (optional):
@@ -78,7 +83,8 @@ Storage state after save (record visible after reload yes/no):
 - canvas/blob orchestration including not-ready, missing canvas, draw failure, null or throwing `toBlob`, and empty-blob codes;
 - `capture` source acceptance in the IndexedDB adapter;
 - album store save contract, quota mapping and existing import/export/deletion behaviour;
-- the parental camera preference default, toggle and persistence, including old snapshots.
+- the parental camera preference default, toggle and persistence, including old snapshots;
+- day 25 special source contracts for camera/gallery controls, track release, URL revocation, the fixed-id Trasto upsert, the day 25 album write and the absence of upload calls.
 
 It does not cover real permissions, device switching, actual JPEG encoding, camera indicator behaviour, object URL rendering or storage-pressure failures. Those are the purpose of this checklist.
 

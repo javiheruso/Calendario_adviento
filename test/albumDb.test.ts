@@ -238,6 +238,27 @@ test('IndexedDB adapter accepts camera-capture metadata', async () => {
   assert.equal(listed[0]?.kind, 'photo')
 })
 
+test('IndexedDB adapter accepts the day 25 special photo source', async () => {
+  const factory = new FakeIndexedDb()
+  const database = createIndexedDbAlbumDatabase(factory as unknown as IDBFactory)
+
+  await database.put({
+    metadata: {
+      ...metadata('special25-trasto-photo', 'special'),
+      day: 25,
+      kind: 'photo',
+      mimeType: 'image/jpeg',
+      fileName: 'trasto.jpg',
+    },
+    blob: new Blob(['trasto'], { type: 'image/jpeg' }),
+  })
+
+  const listed = await database.listMetadata()
+  assert.equal(listed.length, 1)
+  assert.equal(listed[0]?.day, 25)
+  assert.equal(listed[0]?.source, 'special')
+})
+
 test('IndexedDB adapter reports quota failures with a usable code', async () => {
   const factory = new FakeIndexedDb()
   factory.failWith = Object.assign(new Error('full'), { name: 'QuotaExceededError' })

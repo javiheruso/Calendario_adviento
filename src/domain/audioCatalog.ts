@@ -42,6 +42,12 @@ export interface FileAudioEntry {
   readonly label: string
   /** Path relative to `public/`, for example `assets/audio/final/ambient.mp3`. */
   readonly src: string
+  /**
+   * Declared or provisional length in seconds. It is optional because a loaded
+   * buffer remains authoritative for playback; the value supports planning and
+   * tests before a recording is authorized.
+   */
+  readonly durationSeconds?: number
 }
 
 export interface SilentAudioEntry {
@@ -178,4 +184,26 @@ export function getAudio<K extends AudioId>(id: K): (typeof AUDIO_CATALOG)[K] {
 
 export function isAudioId(value: string): value is AudioId {
   return value in AUDIO_CATALOG
+}
+
+/**
+ * Returns the declared or provisional duration of a cue in seconds.
+ *
+ * Synthesized patterns use their own tone span. File cues return the declared
+ * value when present, because the decoded buffer is only available at runtime.
+ * Silent placeholders describe no audible window, so they return `null`.
+ */
+export function audioEntryDurationSeconds(entry: AudioEntry): number | null {
+  if (entry.kind === 'silent') {
+    return null
+  }
+
+  if (entry.kind === 'file') {
+    return entry.durationSeconds ?? null
+  }
+
+  return entry.tones.reduce(
+    (end, tone) => Math.max(end, (tone.start ?? 0) + tone.duration),
+    0,
+  )
 }

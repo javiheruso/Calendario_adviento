@@ -351,6 +351,26 @@ export const ASSET_CATALOG = {
   'album.import': { kind: 'emoji', value: '🖼️', provisional: true, label: 'Import from gallery' },
   'album.export': { kind: 'emoji', value: '🗜️', provisional: true, label: 'Export album as ZIP' },
 
+  /* Day 25: digital special and physical keepsakes */
+  'special25.envelope': {
+    kind: 'emoji',
+    value: '✉️',
+    provisional: true,
+    label: 'Sobre mágico de Trasto',
+  },
+  'special25.letter': {
+    kind: 'image',
+    src: `${FINAL}25_despedida_fisica/plantilla_carta.webp`,
+    provisional: false,
+    label: 'Plantilla de la carta física de Trasto',
+  },
+  'special25.diploma': {
+    kind: 'image',
+    src: `${FINAL}25_despedida_fisica/plantilla_diploma.webp`,
+    provisional: false,
+    label: 'Plantilla del diploma físico de duende oficial',
+  },
+
   /* Day 2: memory */
   'game.memory.back': {
     kind: 'image',

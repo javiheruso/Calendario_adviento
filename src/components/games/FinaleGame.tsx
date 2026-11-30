@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { playAudioAsset, playMissionSlot } from '../../audio/audioPackBridge'
 import { getAsset, type AssetId } from '../../domain/assets'
 import {
   FINAL_CRYSTALS,
@@ -36,6 +37,27 @@ const CRYSTAL_META: Readonly<Record<FinalCrystal, CrystalMeta>> = {
     title: 'Magia',
     offAsset: 'game.final.crystal.gold.off',
     onAsset: 'game.final.crystal.gold.on',
+  },
+}
+
+/** Reviewed day 24 crystal locutions, keyed by the mission state machine. */
+const CRYSTAL_AUDIO: Readonly<
+  Record<FinalCrystal, { start: string; ok: string; error: string }>
+> = {
+  intelligence: {
+    start: 'voice.trasto.day24.inteligencia-inicio',
+    ok: 'voice.trasto.day24.inteligencia-ok',
+    error: 'voice.trasto.day24.inteligencia-error',
+  },
+  memory: {
+    start: 'voice.trasto.day24.memoria-inicio',
+    ok: 'voice.trasto.day24.memoria-ok',
+    error: 'voice.trasto.day24.memoria-error',
+  },
+  magic: {
+    start: 'voice.trasto.day24.magia-inicio',
+    ok: 'voice.trasto.day24.magia-ok',
+    error: 'voice.trasto.day24.magia-error',
   },
 }
 
@@ -115,7 +137,24 @@ export function FinaleGame({ onComplete }: MissionGameProps) {
   const complete = isFinalMissionComplete(mission)
   const litCount = completedCrystalCount(mission)
 
+  useEffect(() => {
+    if (current) {
+      playAudioAsset(CRYSTAL_AUDIO[current].start)
+    }
+  }, [current])
+
+  useEffect(() => {
+    if (!complete) {
+      return
+    }
+
+    playMissionSlot(24, 'launch')
+    playAudioAsset('effect.sleigh')
+  }, [complete])
+
   function solve(crystal: FinalCrystal) {
+    playAudioAsset(CRYSTAL_AUDIO[crystal].ok)
+    playAudioAsset('effect.crystal')
     setMission((state) => completeFinalCrystal(state, crystal))
   }
 

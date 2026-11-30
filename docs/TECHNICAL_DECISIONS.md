@@ -1,6 +1,6 @@
-# Technical decisions — calendar core, parental panel, mission games, album and direct photo capture (P0–P11 + audit corrections)
+# Technical decisions — calendar core, parental panel, mission games, album, direct photo capture, karaoke instrumental and day 25 special (P0–P13 + audit corrections)
 
-Phase P0 fixed the stack, data contracts and local-first boundary. Phase P1 added the mobile-first 24-door calendar, the four approved day states, the star tree, local-date unlocks and an isolated adult demo mode. Phase P2 added the PIN-protected parental panel and the mission-status seam. Phase P3 added the first four games: day 2 memory, day 8 word scramble, day 16 jigsaw and day 18 bell Simon. Phase P4 added day 4 reindeer maze, day 6 spot the difference, day 10 ornament patterns and day 12 gift rain. Phase P5 added day 14 maths chest, day 19 hidden objects, day 21 absent-minded snowman and day 22 secret elf language. Phase P6 added the five physical challenge adaptations: day 3 red checklist, day 5 snowball fight, day 9 sock pairs, day 11 guided drawing and day 13 no laughing. Phase P7 added day 15 elf-hands pyramid, day 17 silent-elf charades, day 20 mystery bag and day 23 surprise for Trasto. This P8 slice added the two remaining approved game designs: day 1 elf dance and day 24 final mission. This P9 slice added the day 7 silly carol with optional camera/microphone recording. This P10 slice added the private local album: IndexedDB metadata and blobs, gallery import, preview, individual download, confirmed deletion, persistent-storage and quota reporting, a dependency-free ZIP export, and an explicit day 7 save after the recording succeeds. This P11 slice adds adult-only direct photo capture from the album: front camera by default, rear switch before capture, frozen review, an explicit save after confirmation, cancellation without saving and camera-track release on every exit path. The bounded audit pass adds visible repetition of completed missions without progress writes, a persistent adult-preview bar with a locking child-calendar exit, a local parental camera/recording switch, invisible coordinate hit areas for day 19 and late-track cleanup for day 7. This accessibility and resilience slice adds view-level focus management, milestone-only screen-reader announcements for live counters, accessible symbol/letter descriptions for days 22 and 24, 44 px minimum targets on compact controls, and a recovery boundary that returns the family to the calendar without exposing error details.
+Phase P0 fixed the stack, data contracts and local-first boundary. Phase P1 added the mobile-first 24-door calendar, the four approved day states, the star tree, local-date unlocks and an isolated adult demo mode. Phase P2 added the PIN-protected parental panel and the mission-status seam. Phase P3 added the first four games: day 2 memory, day 8 word scramble, day 16 jigsaw and day 18 bell Simon. Phase P4 added day 4 reindeer maze, day 6 spot the difference, day 10 ornament patterns and day 12 gift rain. Phase P5 added day 14 maths chest, day 19 hidden objects, day 21 absent-minded snowman and day 22 secret elf language. Phase P6 added the five physical challenge adaptations: day 3 red checklist, day 5 snowball fight, day 9 sock pairs, day 11 guided drawing and day 13 no laughing. Phase P7 added day 15 elf-hands pyramid, day 17 silent-elf charades, day 20 mystery bag and day 23 surprise for Trasto. This P8 slice added the two remaining approved game designs: day 1 elf dance and day 24 final mission. This P9 slice added the day 7 silly carol with optional camera/microphone recording. This P10 slice added the private local album: IndexedDB metadata and blobs, gallery import, preview, individual download, confirmed deletion, persistent-storage and quota reporting, a dependency-free ZIP export, and an explicit day 7 save after the recording succeeds. This P11 slice adds adult-only direct photo capture from the album: front camera by default, rear switch before capture, frozen review, an explicit save after confirmation, cancellation without saving and camera-track release on every exit path. The bounded audit pass adds visible repetition of completed missions without progress writes, a persistent adult-preview bar with a locking child-calendar exit, a local parental camera/recording switch, invisible coordinate hit areas for day 19 and late-track cleanup for day 7. This accessibility and resilience slice adds view-level focus management, milestone-only screen-reader announcements for live counters, accessible symbol/letter descriptions for days 22 and 24, 44 px minimum targets on compact controls, and a recovery boundary that returns the family to the calendar without exposing error details. This P12 slice adds the day 7 karaoke content seam: adult-only IndexedDB storage for the authorized instrumental base with import, audition, replacement, deletion and missing-base warning; editable phrase and style windows stored locally; real-playback synchronization with a fixed-clock fallback; and inactive contracts for the six definitive style locutions, keeping the sleepy duration at 5.6 seconds. This P13 slice adds the independent day 25 digital special: a local-midnight release outside the 24 missions, a magic envelope and Trasto message, an adult-configured Trasto photo stored in IndexedDB under one fixed day 25 album id, a child camera/gallery photo of the gifts with preview and repeat, a local-only "send to the North Pole" animation, a no-photo farewell, both photos as a day 25 memory, and printable letter/diploma links that preserve the physical keepsakes.
 
 **Outcome:** the app builds to a static, local-only calendar where an adult can configure hints, hiding spots, manual unlocks and the optional camera behind a PIN, preview or demo any mission without touching child progress, and the child can play all twenty-four real touch-and-mouse games whose success opens the existing hint and gift/star flow. Completed missions can be replayed without changing or duplicating the star. The family can keep photos and videos per day, take new photos from the unlocked album when the parental switch allows it, and day 7 can save its recording to the private album only after the browser confirms the write. No media is uploaded or exposed in child mode.
 
@@ -36,6 +36,9 @@ Phase P0 fixed the stack, data contracts and local-first boundary. Phase P1 adde
 | Persistent-storage request, quota detection and export warning | — |
 | Visible save-failure reporting for PIN, config, progress and media | — |
 | Domain, game-rule, PIN, album, capture, ZIP, adapter and storage tests | — |
+| Independent day 25 digital special with no mission progress or star | — |
+| Adult-configured Trasto photo and day 25 album grouping | — |
+| Day 25 audio events | Published day 25 MP3s |
 
 ## Stack
 
@@ -94,17 +97,17 @@ AppState
 ```
 AlbumMediaMetadata
 ├─ id            (unique album key)
-├─ day           (MissionDay 1…24)
+├─ day           (AlbumDay: MissionDay 1…24 or 25 for the special)
 ├─ kind          photo | video
 ├─ mimeType      (normalized; extension inferred when the browser omits it)
 ├─ fileName      (sanitized download name)
 ├─ byteSize
 ├─ createdAt     (ISO timestamp)
-└─ source        recording | import | capture
+└─ source        recording | import | capture | special
 ```
 
 - Album metadata and blobs are stored outside `AppState`. The `metadata` store has no blobs; the `media` store has `{ id, blob }`.
-- `src/domain/album.ts` validates day, size, date, id and MIME type, sanitizes names and derives day/kind ZIP names. It never performs storage or network work.
+- `src/domain/album.ts` validates day (1–24 or the independent 25), size, date, id and MIME type, sanitizes names and derives day/kind ZIP names. It never performs storage or network work. The fixed `special25-trasto-photo` record is an ordinary album metadata row with `source: 'special'`, so replacement is an upsert and deletion only removes that row.
 - `src/domain/missions.ts` keeps the 24 approved titles and mechanics as metadata. All 24 days are `status: 'implemented'`. The status branch remains in place so future planned work can still refuse to simulate a missing game.
 - `src/domain/config.ts` exposes pure transitions: `updateDaySettings` patches one day, `setParentalPin` replaces the PIN record and `setCameraEnabled` toggles the local camera/recording preference. All return a new `AppConfig`.
 - Progress transitions in `src/domain/progress.ts` are pure and immutable. Repeating a mission keeps the first timestamps and never adds a second star.
@@ -134,11 +137,14 @@ type View =
   | { kind: 'adult-panel' }
   | { kind: 'adult-album' }
   | { kind: 'preview'; day: MissionDay }
+  | { kind: 'special-25'; preview: boolean }
 ```
 
 **Child flow stays closed.** The footer exposes a neutral "Zona de adultos" entry, never a demo toggle. The calendar no longer advertises demo mode. `demoMode` and the unlocked session are React state and are never persisted.
 
 **Defence in depth.** `effectiveDemoMode = adultUnlocked && demoMode`, and `previewing = adultUnlocked && view.kind === 'preview'`. If the session is not unlocked, the panel and preview cannot render and the demo store cannot replace child progress. `showAdultGate` also renders the gate if a stale view points at an adult surface, including the album, while locked.
+
+**Day 25 special surface.** `special-25` is a separate view with its own heading focus target and audio scope. The child opens it from the calendar spotlight without a PIN; the adult opens a preview copy from the unlocked panel. The view never receives mission progress props and never calls a progress transition, so it cannot grant a star or change the 24-day state. The `preview` flag only changes the top bar and adult notice; the same local photo flow runs in both modes.
 
 **Private album surface.** `adult-album` is reachable only from the unlocked `AdultPanel`. It renders the album list, gallery import, direct photo capture, previews, downloads, deletion confirmations and ZIP export. The child calendar, mission panel and footer never render album media, a camera surface or a link to the list. Direct capture mounts only inside `AlbumPanel`, so the child flow never requests camera permission. Day 7 may offer to save its own new recording from the mission result, but that write does not expose any existing memory and success is reported only after IndexedDB resolves.
 
@@ -190,13 +196,13 @@ type View =
 
 | Day | Game | Rules | Touch / mouse |
 |-----|------|-------|---------------|
-| 1 | Elf dance | Three-second countdown; approved cues at 04/08/12/16/20/24/28/32/36/40/44/48 s; statue pause at 32→36; final pose and celebration; restart or repeat; no camera, audio or recording | Tap start, restart or repeat |
+| 1 | Elf dance | Definitive countdown locution from the start button; six-second countdown window sized to the 5.84 s locution so the voice is never cut; music starts only after the countdown; approved cues at 04/08/12/16/20/24/28/32/36/40/44/48 s; statue pause at 32→36 by gating the music channel so the track keeps its position; final pose and celebration; restart or repeat; optional front-camera recording with preview, explicit album save after success and individual download, gated by the parental switch; the dance completes without camera, microphone or recording | Tap start, restart or repeat, and the opt-in recording controls and album-save button when a clip exists |
 | 2 | Memory | 12 cards, 6 pairs with the final card back and existing final Rodolfo/snowman/gift/star/bell/tree art; a mismatch flips back after a pause; no timer or attempt limit | Tap or click each card |
 | 3 | Red invasion | Manual checklist for two red garments and one red object; explicit family confirmation; no camera or automatic validation | Tap the three large checklist items, then confirm |
 | 4 | Reindeer maze | 9×11 horizontal snowy forest with branches and false exits; collect 3 carrots, then reach the stable; blocked steps are ignored; a held direction repeats one valid step every 160 ms without skipping cells or crossing pines; two final walk frames alternate every 175 ms only while moving and Rodolfo slides between cells, facing the walking direction (the source art faces left, so rightward steps are mirrored); light CSS snow respects reduced motion; no timer | Tap a neighbouring cell, the four large direction buttons, or hold a direction with mouse/touch/assistive click |
 | 5 | Snowball fight | Five paper balls per round; three hits win; adult marks inside/outside; a short round is retried without penalty | Two large adult buttons, inside and outside |
 | 6 | Spot the difference | 7 approved changes measured on the final `taller_A`/`taller_B` images; marking either illustration marks both; zone hint; single-image view for small screens; no penalty | Tap or click a change on either picture |
-| 7 | Silly carol | 3-second countdown plus a provisional 72-second lyric; six 12-second style blocks in approved order (robot, mouse, giant, sleepy, laugh, pop star); finishing completes without penalty; `KARAOKE_CONTENT_CONFIG` is the only seam for an authorized lyric source, instrumental/guide track and timing and currently declares `authorized: false` with no track; optional front/rear-camera recording with preview, explicit album save after success and individual download; the parental switch can hide the recording section without a permission request | Tap start, repeat, the opt-in recording controls and the album-save button when a clip exists; live preview is muted |
+| 7 | Silly carol | 3-second countdown plus a provisional 72-second lyric; six 12-second style blocks in approved order (robot, mouse, giant, sleepy, laugh, pop star); finishing completes without penalty; `KARAOKE_CONTENT_CONFIG` remains the seam for an authorized lyric source and still declares `authorized: false` with no track; the adult panel stores an adult-provided instrumental only in IndexedDB, auditions it, replaces/deletes it and warns when missing; the panel edits phrase/style windows without editing the lyric text; the lyric follows real playback with a fixed-clock fallback; the six definitive style locutions are inactive contracts (sleepy 5.6 s); optional front/rear-camera recording with preview, explicit album save after success and individual download; the parental switch can hide the recording section without a permission request | Tap start, repeat, the opt-in recording controls and the album-save button when a clip exists; the adult imports/auditions the base and edits timing in the parental panel; live preview is muted |
 | 8 | Word scramble | RENO, NIEVE, REGALO with individual wooden tiles (not a stretched board image), a separate slot row, a tray and solved/empty/filled states; a large clue image is the protagonist; a correct word shows feedback and auto-advances after 1.5 s with a one-shot guard | Tap or click letters and slots |
 | 9 | Sock pairs | Five pairs among ten socks; a mismatch clears after a pause; a playful 60-second timer can be extended or restarted and never gates success | Tap or click two socks |
 | 10 | Ornament patterns | The five approved sequences ABABA, ABCAB, AABAA, ABBAB, ABCABCA on the final conveyor belt; star, bell and tree differ by shape and colour; choose the next token; retries unlimited | Tap or click a token |
@@ -215,14 +221,14 @@ type View =
 | 23 | Surprise for Trasto | Choose the final drawing, letter or craft; excited Trasto reacts to the choice; change it until an explicit manual confirmation; farewell art; no photos, video or camera | Tap or click one of three large options and the confirmation button |
 | 24 | Final mission | Intelligence: reindeer = 4, code 64 and illustration-only operations with a separate table. Memory: three independent 3/4/5-note bell sequences on the shared day 18 stand, replay and retry. Magic: one nine-symbol cipher grouped 3-1-5 with visual spaces, one slot per letter, one verification and erase controls; the phrase is hidden from intro/help and manual pronunciation keeps a one-shot auto-advance. Crystals cross-fade between stable off/on images; the sleigh cross-fades from prepared to flying; no timer | Tap or click number keys, bells, cipher letters and manual confirmation buttons |
 
-- Pure rules live in `src/domain/games/` and are independently testable: `dance.ts`, `memory.ts`, `redOutfit.ts`, `reindeerMaze.ts`, `snowballToss.ts`, `spotDifference.ts`, `karaoke.ts`, `karaokeRecording.ts`, `wordScramble.ts`, `sockPairs.ts`, `patterns.ts`, `guidedDrawing.ts`, `catchGifts.ts`, `noLaugh.ts`, `jigsaw.ts`, `bellSimon.ts`, `mathLock.ts`, `hiddenObjects.ts`, `snowman.ts`, `symbolCipher.ts`, `cupPyramid.ts`, `charades.ts`, `touchBag.ts`, `craftSurprise.ts`, `finalIntelligence.ts`, `finalMemory.ts`, `finalMagic.ts`, `finalMission.ts`, the shared `timer.ts` and `shuffle.ts`.
+- Pure rules live in `src/domain/games/` and are independently testable: `dance.ts`, `memory.ts`, `redOutfit.ts`, `reindeerMaze.ts`, `snowballToss.ts`, `spotDifference.ts`, `karaoke.ts`, `karaokeRecording.ts`, `karaokeInstrumental.ts`, `wordScramble.ts`, `sockPairs.ts`, `patterns.ts`, `guidedDrawing.ts`, `catchGifts.ts`, `noLaugh.ts`, `jigsaw.ts`, `bellSimon.ts`, `mathLock.ts`, `hiddenObjects.ts`, `snowman.ts`, `symbolCipher.ts`, `cupPyramid.ts`, `charades.ts`, `touchBag.ts`, `craftSurprise.ts`, `finalIntelligence.ts`, `finalMemory.ts`, `finalMagic.ts`, `finalMission.ts`, the shared `timer.ts` and `shuffle.ts`.
 - Game state is local React state. Only mission completion is persisted, through the existing progress record.
 - Day 3 keeps three independent checklist flags. The confirmation button appears only when all three are marked, and it never touches camera or media APIs.
 - Day 4 requires all three carrots and the stable; arriving at the stable early only shows how many carrots are missing.
 - Day 5 stores throws, hits and a `playing`/`won`/`round-lost` phase. Three hits finish the round immediately; five throws under three hits only offer a fresh round with five new balls.
 - Day 9 stores ten socks in five pairs. Matching locks a pair, a mismatch clears after a short pause, and the countdown state is independent from the solved state.
 - Day 6 stores `found` once per difference, so a change marked in one picture is shown as found in both. A wrong tap is feedback only. The zone hint iterates over the next unfound change and highlights a padded region, never the exact hotspot.
-- Day 7 derives completion from the clamped countdown-plus-song timeline, so no score, microphone result or recording state can fail the mission. The lyric and six style blocks are provisional data; `KARAOKE_CONTENT_CONFIG` isolates the future authorized lyric source, instrumental/guide track and timing without touching the styles or recording flow. Recording is a separate opt-in UI layer built on the pure MIME/constraint helpers.
+- Day 7 derives completion from the clamped countdown-plus-song timeline, so no score, microphone result or recording state can fail the mission. The lyric and six style blocks are provisional data; `KARAOKE_CONTENT_CONFIG` isolates the future authorized lyric source and still ships no track. The adult panel stores a local instrumental in IndexedDB and edits phrase/style windows, while the child view reads `audio.currentTime` when playback is available and falls back to the fixed clock otherwise. Recording is a separate opt-in UI layer built on the pure MIME/constraint helpers.
 - Day 10 keeps the approved sequences and answers as data. A wrong token only shows feedback; the next pattern remains locked until the correct token is chosen and acknowledged.
 - Day 11 derives each step duration from the approved absolute times. Extending adds time to the current step, repeating restarts it, and the manual finish flag is independent from `scriptComplete`.
 - Day 12 uses a frame-capped simulation. Each catch raises the fall speed by a bounded step while the spawn interval shrinks, so the ramp is smooth and never becomes an instant loss. Missed gifts are counted but have no effect on completion.
@@ -258,6 +264,12 @@ type View =
 | Topic | Decision |
 |-------|----------|
 | Timeline | 3-second countdown plus a provisional 72-second lyric, 75 seconds total and inside the approved 60–90-second window. Six 12-second style blocks follow the approved order; the song end completes the mission with no score or penalty |
+| Instrumental storage | The adult-provided base is written to IndexedDB `los24regalos-karaoke` (`metadata` and `blob` stores, one record). It is never copied to `public/`, committed, uploaded or fetched from a server. Success is reported only after the transaction resolves; quota, unavailable, blocked, transaction and invalid input show clear messages |
+| Instrumental panel | Import `audio/*`, audition through a local object URL, replace, delete with confirmation and a missing-base warning. The object URL is revoked on replacement and unmount |
+| Timing configuration | `src/storage/karaokeTiming.ts` stores phrase and six style windows under `los24regalos:karaoke:v1`. The lyric text is not editable; validation requires ascending, non-overlapping windows, the approved style order and a 60–90-second song. Invalid input is blocked in the panel and normalizes back to the approved default on load |
+| Playback synchronization | When the base is playing, `karaokeStateAtSongSeconds` derives lyric, style and progress from `audio.currentTime`. Before the countdown ends, without a base or after a playback failure, the clamped fixed clock keeps the mission playable |
+| Volume and ducking | The instrumental uses `resolveAudioMix(...).music`, so the child silence and volume controls apply. Music ducks to `MUSIC_DUCKING_GAIN` only while an authorized voice is audible; the style locutions are inactive, so the seam is wired but dormant |
+| Locution contracts | `KARAOKE_STYLE_VOICES` declares the six asset keys, source files and durations (robot 2.24 s, mouse 2.8 s, giant 3.04 s, sleepy 5.6 s, laugh 4.96 s, pop star 4.64 s) with `authorized: false` and `src: null`. Nothing activates them before a specific authorization |
 | Styles | Robot, mouse, giant, sleepy, laugh and pop star. Each shows a short child-facing instruction and a provisional catalog glyph |
 | Recording opt-in | Unchecked by default. Marking the checkbox is the explicit action that requests permissions. The front camera is the default; the front/rear selector is only enabled before the song starts |
 | Parental camera switch | `config.parental.cameraEnabled` gates the whole recording section. When false, no checkbox or camera control is rendered and no `getUserMedia` call is made; the song stays fully playable |
@@ -272,9 +284,10 @@ type View =
 
 **Pending limits**
 
-- The final authorized carol, instrumental base, music/voice mix and Trasto overlay are not implemented.
-- Real-device QA remains: front/rear switching, separate camera and microphone denials, audio-context suspension, Safari MP4 vs Chromium WebM negotiation, long recordings, low storage, background/foreground changes, track release after exit and a slow permission request resolving after the song ends.
-- Automated coverage is limited to pure timeline, MIME, constraint and capability rules plus the album-store save contract; no browser media or DOM test runner is installed.
+- The final authorized carol, licensed instrumental content, music/voice mix and Trasto overlay are not implemented. The adult-provided base is a local runtime file, not a project asset.
+- The six definitive style locutions remain inactive. Activating one requires a later authorization that fills `src`, changes the literal contract and publishes the file deliberately.
+- Real-device QA remains: instrumental import/audition/replacement/deletion across IndexedDB quotas, object-URL revocation on navigation, real audio-clock drift and seeking at the countdown boundary, front/rear switching, separate camera and microphone denials, audio-context suspension, Safari MP4 vs Chromium WebM negotiation, long recordings, low storage, background/foreground changes, track release after exit and a slow permission request resolving after the song ends.
+- Automated coverage covers pure timing, synchronization, locution contracts, timing storage, instrumental IndexedDB round-trip/quota/invalid input and the no-audio publication boundary; no browser media or DOM test runner is installed.
 
 ## Private album (P10)
 
@@ -282,7 +295,7 @@ type View =
 |-------|----------|
 | Ownership | The album is a parental surface. `adult-album` is reachable only from the unlocked `AdultPanel`, and the child calendar, mission panel and footer never render album media |
 | Storage | IndexedDB database `los24regalos-album`; `metadata` store for small records, `media` store for `{ id, blob }`. Saves and deletes touch both stores in one transaction |
-| Multiple files | Any number of photos and videos per day, each tagged with `day`, `createdAt` and `source` (`recording`, `import` or `capture`) |
+| Multiple files | Any number of photos and videos per day, each tagged with `day`, `createdAt` and `source` (`recording`, `import`, `capture` or `special`). Day 25 is the special's own album day and does not enter `MISSION_DAYS` |
 | Import | A hidden `<input type="file" accept="image/*,video/*" multiple>` opened by a large button. The adult chooses the mission day. It remains the fallback when camera capture is unavailable |
 | Camera capture | Adult-only section in the album. The adult chooses the day, opens the front camera, may switch to the rear camera before capture, reviews a frozen image, and explicitly saves or discards it. The camera is never requested in the child flow |
 | Listing | Grouped by mission day ascending; newest memory first inside a day. Each card shows kind, size, creation date and source |
@@ -316,6 +329,25 @@ type View =
 | Privacy | No upload, backend, AI, sync or external service. Object URLs are local and revoked. The camera is absent from child mode by construction, not only by CSS |
 | QA | The automated suite covers capability decisions, size clamping, file naming, the canvas/blob orchestration and storage acceptance. Real-device execution is documented in `docs/QA_CAMERA_CAPTURE.md` and remains pending |
 
+## Day 25 digital special (P13)
+
+| Topic | Decision |
+|-------|----------|
+| Independence | The special is not a `MissionDay`; it never reads or writes `ProgressState`, never requires any of the 24 missions and never grants a star. `SPECIAL_DAY = 25` is separate from `MISSION_DAYS` |
+| Release | `isSpecial25Released` uses the visitor's local date and opens at local midnight on 25 December 2026. The calendar shows a locked spotlight before that date. `access.adultPreview` and the adult panel's preview button can open it earlier for family review |
+| Entry | The calendar renders a dedicated spotlight below the 24 doors. The child opens it without a PIN; the adult can preview it from the unlocked panel |
+| Magic envelope | The first screen is a CSS envelope with a local seal. Opening it starts the published `effect.envelope`, the day 25 greeting and the finale music after the explicit click |
+| Trasto photo | The adult panel loads, previews, replaces and deletes one personalised photo under the fixed album id `special25-trasto-photo`, day 25, source `special`. Replacement upserts the same record. The file never leaves the device |
+| Child photo | The child can open the front camera or the gallery, preview the result, repeat it or finish without a photo. The camera honors `config.parental.cameraEnabled`; gallery import remains available when the camera is disabled or fails |
+| Send | "Enviar al Polo Norte" is an explicit action. It writes the child photo to album day 25 (`capture` or `import`) and then runs a local CSS animation. There is no `fetch`, upload, backend or external service |
+| Storage failure | A failed album write is reported honestly, but the magic and the farewell continue so the child is never blocked. The memory screen states that the photo was not stored |
+| Memory | After the send, both photos (the configured Trasto photo and the child gift photo) are shown together. The child photo is in the album; the Trasto photo is the same day 25 record managed by the adult |
+| No-photo path | "Terminar sin enviar foto" is always available and plays the reviewed farewell-without-photo cue locally. It writes nothing to the album |
+| Physical keepsakes | The existing `25_despedida_fisica/plantilla_carta.webp` and `plantilla_diploma.webp` stay printable in the adult panel. The app neither replaces nor deletes them |
+| Media safety | Every preview URL is revoked on replacement and unmount. Every camera stream stops on capture, close, switch to gallery, parental disable and unmount; late `getUserMedia` resolutions are stopped |
+| Audio boundary | The six day 25 cues resolve through `resolveSpecialCueKey` against the published pack and play their final MP3 in production. A missing key stays silent; no event is invented |
+| Tests | Pure release/availability rules, album day 25 validation and ZIP naming, the fixed-id Trasto upsert/replacement/deletion, special cue resolution, the 229/7 mapped boundary, welcome/music policy resolution and source contracts for no upload, track release and URL revocation |
+
 Hiding spots are rendered only by the adult panel. Future-day hints are never rendered in the child calendar, and the child mission panel only reveals a hint after that mission is completed in the active (child) progress.
 
 ## Assets
@@ -325,6 +357,7 @@ Hiding spots are rendered only by the adult panel. Future-day hints are never re
 - Shared UI, doors, frames, logos, characters, backgrounds, mission illustrations and game entries all use `kind: 'image'` with a `public/`-relative path.
 - The general mission frame is a full-strength hero background (`object-fit: fill` inside a 3:2 box, matching the 1536×1024 artwork), and the star tree overlays 24 percentage positions on the 1024×1536 final fir. Both keep the source aspect ratio, so no artwork is stretched.
 - Images are lazy by default through `AssetGlyph` (`loading="lazy"`, `decoding="async"`). Only the current mission scene or phase passes `priority` and requests eager loading; the full artwork folder is never fetched at first paint.
+- The day 25 special adds `special25.letter` and `special25.diploma` as final image entries for the printable physical keepsakes, plus a provisional envelope glyph. No new artwork or audio file was generated.
 - The day 6 and day 19 scenes are the final `taller_A`/`taller_B` and `escena_objetos` images; their hotspots are measured normalized rectangles. The day 16 jigsaw cuts the final portrait with CSS `background-position` and keeps the original 3:2 ratio.
 - Day 2 reuses existing final Rodolfo, snowman, gift, star, bell and tree art because the final folder has no dedicated memory-pair set.
 - Two entries stay emoji with `provisional: true` because no final asset exists: `game.final.santa` (Papá Noel for the intelligence crystal) and `game.maze.tree` (snowy pine). They are documented in the catalog labels and in the README.
@@ -338,13 +371,24 @@ Hiding spots are rendered only by the adult panel. Future-day hints are never re
 | Topic | Decision |
 |-------|----------|
 | Catalog | `src/domain/audioCatalog.ts` is the single source of truth for music, voice and effects. Every current entry is provisional; music and effects use synthesized tones and voice entries are silent placeholders |
+| Event contract | `src/domain/audioEvents.ts` maps semantic events (`mission.complete`, `gift.confirmed`, `audio.test`) to catalog cues. The app shell never passes a raw cue id, so an authorized recording can replace the mapping without touching UI code. Only moments already backed by code or the current specification are listed |
 | Manager | `src/audio/audioManager.ts` is the only Web Audio adapter. It creates or resumes the context only from a user interaction, never blocks game logic and degrades to silence with a clear message |
+| Voice lifecycle | One voice at a time. A silent placeholder never takes the slot; an identical active or queued cue is ignored; a different request waits for the current playback to end. The real end event releases the slot, and `planVoiceRequest` exposes the same rule to tests |
+| Timing metadata | `src/domain/audioTimeline.ts` owns the declared-window helpers. Tone spans and optional file `durationSeconds` are provisional planning data; they never truncate a locution |
+| Transitions | Starting or stopping music, playing an effect or changing a view never cuts a voice. Only `stopVoice`, `stopAll` or the voice's own `exitScope` stop it |
 | Preferences | Music, voice, effects, master mute and volume live under `los24regalos:audio:v1`, separate from `AppState`. Corrupt snapshots fall back to defaults |
 | Mixing | `resolveAudioMix` is the single gain rule. Music ducks to 25% only while a voice is audible; disabled voice or muted master never lowers the music |
 | Effects | Fire-and-forget. App-level success and celebration cues run from explicit completion clicks; a failed effect cannot alter mission progress |
-| Cleanup | `MissionAudioScope` stops mission-scoped audio on unmount or day change, and the app shell calls `stopAll` on unmount |
+| Cleanup | `MissionAudioScope` stops mission-scoped audio, including active and queued voice, on unmount or day change, and the app shell calls `stopAll` on unmount |
 | UI | A child silence/volume bar plus accessible parental channel, volume, test and stop controls. Neither exposes hints, hiding places or album content |
-| Pending | Recorded narration, licensed music, game-level audio wiring and real-device audio QA |
+| Published-asset boundary | The 236 MP3 files are published under `public/assets/audio/final/`. `src/domain/publishedAudioAssets.ts` is the single path/duration catalog; the private ZIP, manifest, README, hashes and approval notes stay outside the repository and are not published |
+| Publication decision | The owner authorized publishing the 236 files while contractual review of the ElevenLabs provenance is still pending. This is an owner decision, not provider approval and not a completed legal review |
+| Published mapping | `src/domain/audioPackBoundary.ts` is the authority: 229 events or approved fallbacks, 7 explicit unmapped rows, day-specific before common, rotating success/error/hint variants, the day-24 gift rule, the welcome key, the four music surfaces and the six exact day 25 keys. It contains no file path, so it is safe to bundle or test |
+| Published wiring | Explicit welcome and replay, mission intro, hint, completion and gift use the final locutions in production; door, bells, calendar/mission/mystery music, the 24-star fanfare, day-1 dance music, day-24 crystal/memory cues and the six day 25 special cues are wired. Unmapped rows are never invented; the synthesized catalog remains only as a missing-key fallback |
+| Published timing | Verified manifest durations feed the catalog entries. The real playback end still releases the voice slot; the declared duration only delays the automatic reward return so a screen change never cuts a locution. Leaving a mission still stops its scope |
+| Published failure | A missing key or failed decode stays silent with a notice; bells fall back to synthesized tones. No game depends on audio, and the Pages check verifies every published URL |
+| Integrity | Every published MP3 was checked against the source ZIP with SHA-256 and byte size: 236/236 matches, 31,093,847 bytes. `npm run verify:pages` verifies 236 files in `dist/`, no ZIP/manifest/README, and HTTP 200 for every audio URL |
+| Pending | Contractual review of the ElevenLabs provenance, real-device audio QA, and the karaoke base/lyric authorization |
 
 ## Calendar date refresh
 
@@ -384,7 +428,8 @@ Coverage includes:
 - PIN format, creation, verification, tamper rejection and storage round-trip.
 - Pure config patches for hints, hiding spots, manual unlock and PIN storage.
 - The 24-mission catalog, all twenty-four implemented days and the `status`-first availability rule.
-- Day 7 karaoke: 60–90-second duration, contiguous provisional lyric, six style blocks, countdown and completion boundaries, restart, MIME negotiation and extension, camera constraints and recording capability fallbacks.
+- Day 7 karaoke: 60–90-second duration, contiguous provisional lyric, six style blocks, countdown and completion boundaries, restart, custom timing validation and normalization, real-playback synchronization, the six inactive locution contracts with the sleepy 5.6-second duration, MIME negotiation and extension, camera constraints and recording capability fallbacks.
+- Day 7 instrumental: local timing storage round-trip and fallback, IndexedDB metadata/blob round-trip, replacement, deletion, quota and invalid-input mapping, availability fallback, and the publication boundary (exactly the 236 final MP3s in `public/`, no karaoke audio, no active `file` cue in the fallback catalog and no network path for the karaoke base).
 - Memory: deck composition, matching, mismatch resolution, idempotent flips and full completion.
 - Red invasion: three independent checklist flags, unchecking and completion only with two garments plus one object.
 - Snowball fight: five-ball rounds, three-hit wins, five-throw feedback rounds, ignored post-round throws and fresh retries.
@@ -432,7 +477,7 @@ There is still no automated DOM or component test runner. UI behaviour is verifi
 |---------|--------|
 | `npm run build` | Type-check (`tsc -b`) and static bundle |
 | `npm run lint` | oxlint rules from the scaffold |
-| `npm test` | Domain, calendar, star, hint, PIN, config, storage, the twenty-four game-rule suites, day 7 recording helpers, album domain/store/adapter, direct-capture rules, ZIP writer, persistent-storage, accessibility helpers, reward/navigation rules and the second-integration UI contract checks |
+| `npm test` | Domain, calendar, star, hint, PIN, config, storage, the twenty-four game-rule suites, day 7 recording helpers, album domain/store/adapter, direct-capture rules, day 25 release and special rules, special photo upsert, special cue resolution, ZIP writer, persistent-storage, accessibility helpers, reward/navigation rules and the UI source contracts |
 | `npm run dev` | Manual mobile viewport check (not executed in this session) |
 | `npm run verify:pages` | Pages base path, built page and every declared catalog image under `/<repository>/` |
 
@@ -449,16 +494,20 @@ There is still no automated DOM or component test runner. UI behaviour is verifi
 - **Album capture:** direct photos are implemented, but real-device QA is still pending for permission variants, front/rear switching on phones and laptops, track release after leaving, canvas behaviour on older Safari, and capture at low storage. The checklist lives in `docs/QA_CAMERA_CAPTURE.md`; there is no automated browser-media test runner.
 - **Demo/preview store:** both share the isolated demo snapshot. They never touch child progress, but they do share progress with each other by design.
 - **Day 7 recording limits:** the clip is temporary until an explicit save succeeds, and the download remains a fallback. The final carol and Trasto overlay remain future work. The UI never claims that a recording was saved before IndexedDB confirms it.
-- **Game audio:** day 1 uses visual cues, days 18 and 24 use visual tone labels plus illumination/sway, and the reward dispatches `advent:star-earned` with no listener yet. The reusable audio layer exists, but real tones, music, narration and per-game wiring belong to the next audio-content phase.
+- **Karaoke instrumental privacy:** the base is stored in IndexedDB and played from an object URL, so anyone with browser-storage access can read the file. It is a local family choice, not encrypted. The app never uploads or publishes it; clearing browser data can erase it.
+- **Karaoke playback drift:** synchronization reads `audio.currentTime` every 200 ms. Seeking or a suspended audio context can make the lyric jump; the fixed-clock fallback keeps the mission completable but is not sample-accurate. Real-device QA is pending.
+- **Game audio:** the published pack is wired for the explicit welcome, mission intro/hint/completion/gift, door, bells, calendar/mission/mystery music, the 24-star fanfare, day-1 dance countdown, music and order cues, day-24 crystal/memory cues and the six day 25 special cues. Day 18 and day 24 bells fall back to synthesized tones if a published key is unavailable. Seven published rows stay without a compatible event and are not invented. The private ZIP and its metadata are not published.
+- **Day 25 media:** the special uses the existing camera/recording parental switch and capture helpers. Real-device camera permission variants, gallery selection, track release, object-URL revocation, day 25 album writes and the envelope/memory layout are not exercised by a browser test runner; the checklist is in `docs/QA_CAMERA_CAPTURE.md` and `docs/QA_AUDIO.md`.
+- **Day 25 privacy:** the Trasto photo and the child gift photo stay in the device's IndexedDB. The album is a household boundary, not encryption; anyone with browser-storage access can read it. No upload or sync path exists.
 - **Visual QA:** the second integration phase changed the mobile header, mission frame, star animation, maze, wooden tiles, bell positions, Copito figure and cipher layout. No browser, emulator or physical-device visual QA was executed; bell-ring alignment, header proportions, text fit at narrow widths, hold gestures and star animation timing remain pending.
 - **Bell-ring alignment:** the four stand positions are approximate percentages derived from the 1448×1086 artwork. They need a visual pass on the real image because no browser rendering was available here.
 - **Observation pause:** day 21 enforces the fifteen-second observation before rebuilding. Adults can accompany the child, but there is no skip control in this slice.
-- **Game UI and media tests:** game rules are covered by pure domain tests; React interaction and the camera/microphone path are verified by type-check, build and manual review because no browser test tool is installed. Album storage is covered through mock IndexedDB factories, not a real browser.
+- **Game UI and media tests:** game rules are covered by pure domain tests; React interaction and the camera/microphone path are verified by type-check, build and manual review because no browser test tool is installed. Album and karaoke instrumental storage are covered through mock IndexedDB factories, not a real browser.
 - **Album real-device QA:** opening the database in Safari private mode, quota pressure, very large video imports, preview memory use, ZIP time and download placement still need real-device checks.
 - **Album media QA:** no automated browser test exercises object URLs, video playback or download placement.
-- **Audio and final art:** recorded narration, licensed music, final effects and the final authorized carol are pending. The definitive WebP artwork is integrated; only Papá Noel for the intelligence crystal and the maze's snowy pine have no final asset and stay documented provisional emoji. The audio infrastructure, preferences, ducking, cleanup and fallback behaviour are implemented; real-device audio QA is tracked in `docs/QA_AUDIO.md`.
+- **Audio and final art:** the 236 reviewed MP3 files are published under `public/assets/audio/final/` by owner decision, with contractual review of the ElevenLabs provenance still pending. The definitive WebP artwork is integrated; only Papá Noel for the intelligence crystal and the maze's snowy pine have no final asset and stay documented provisional emoji. Real-device audio QA is tracked in `docs/QA_AUDIO.md`; the D13 5.840 s countdown mismatch is documented and deliberately not auto-played.
 - **PWA/offline:** deferred; the app currently needs a network load at least once per session.
 
 ## Next step
 
-Phase P13 should execute `docs/QA_CAMERA_CAPTURE.md` and `docs/QA_AUDIO.md` on the family device, then replace the provisional day 7 carol and synthesized audio with authorized recordings, licensed music and the Trasto overlay. Real-device camera/microphone/storage/audio QA and mobile visual QA remain separate deliberate phases. The parental panel, PIN gate, demo isolation, album boundary, capture surface, audio infrastructure and storage-error reporting stay stable.
+Phase P14 should execute `docs/QA_CAMERA_CAPTURE.md` and `docs/QA_AUDIO.md` on the family device, including the published-pack matrix and the day 25 camera/gallery/send checks. The 236 MP3 files are published by owner decision; closing the contractual review of the ElevenLabs provenance, the karaoke base/lyric authorization and the Trasto recording overlay remain open. Real-device camera/microphone/storage/audio QA and mobile visual QA remain separate deliberate phases. The parental panel, PIN gate, demo isolation, album boundary, capture surface, day 25 special, audio infrastructure and storage-error reporting stay stable. The earlier native-review blocker is not claimed as resolved.

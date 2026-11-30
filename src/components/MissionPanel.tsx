@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
+import { onVoiceIdle, playMissionIntro } from '../audio/audioPackBridge'
 import type { AlbumSaveOutcome, SaveRecordingToAlbumInput } from '../domain/album'
+import type { AudioPreferences } from '../domain/audioPreferences'
 import { getAsset } from '../domain/assets'
 import { resolveMissionAvailability } from '../domain/missions'
 import {
   REWARD_RETURN_DELAY_MS,
+  resolveRewardReturnDelay,
   shouldReturnToCalendar,
 } from '../domain/reward'
 import type { HintKind } from '../domain/progress'
@@ -36,6 +39,8 @@ interface MissionPanelProps {
    * microphone access.
    */
   cameraEnabled: boolean
+  /** Device audio preferences shared with games that play local media. */
+  audioPreferences: AudioPreferences
   /**
    * Development-only flag. It is `false` in a production child bundle, so a
    * `planned` mission never simulates completion for the child.
@@ -50,6 +55,11 @@ interface MissionPanelProps {
   onConfirmGift: () => boolean
   /** Child-only automatic return to the calendar after a saved star. */
   onRewardReturn?: () => void
+  /**
+   * Milliseconds covered by an active or queued narration. The reward return
+   * waits for it so a screen change never cuts the gift locution.
+   */
+  getVoiceBusyMs?: () => number
   onSaveRecording?: (
     input: SaveRecordingToAlbumInput,
   ) => Promise<AlbumSaveOutcome>
@@ -76,6 +86,7 @@ export function MissionPanel({
   config,
   demoMode,
   cameraEnabled,
+  audioPreferences,
   developmentBuild,
   backLabel = 'Volver al calendario',
   onBack,
@@ -83,6 +94,7 @@ export function MissionPanel({
   onRevealHint,
   onConfirmGift,
   onRewardReturn,
+  getVoiceBusyMs,
   onSaveRecording,
 }: MissionPanelProps) {
   const [repeatingDay, setRepeatingDay] = useState<MissionDay | null>(null)
@@ -94,10 +106,22 @@ export function MissionPanel({
   const [rewardPending, setRewardPending] = useState(false)
   const [rewardError, setRewardError] = useState<string | null>(null)
   const rewardReturnRef = useRef(onRewardReturn)
+  const voiceBusyRef = useRef(getVoiceBusyMs)
 
   useEffect(() => {
     rewardReturnRef.current = onRewardReturn
   }, [onRewardReturn])
+
+  useEffect(() => {
+    voiceBusyRef.current = getVoiceBusyMs
+  }, [getVoiceBusyMs])
+
+  // The mission intro is a reviewed local-test narration. It is a no-op unless
+  // the dev-only pack is loaded; a screen change never stops it because it
+  // stays inside the mission scope.
+  useEffect(() => {
+    playMissionIntro(day)
+  }, [day])
   const dayProgress = progress.days[day]
   const missionCompleted = Boolean(dayProgress?.missionCompletedAt)
   const giftFound = Boolean(dayProgress?.giftFoundAt)
@@ -127,11 +151,63 @@ export function MissionPanel({
       return
     }
 
-    const timer = window.setTimeout(() => {
-      rewardReturnRef.current?.()
-    }, REWARD_RETURN_DELAY_MS)
+    const confirmedAt = Date.now()
+    const busy = voiceBusyRef.current?.() ?? 0
+    let finished = false
+    let baseTimer: number | null = null
+    let fallbackTimer: number | null = null
+    let unsubscribe: (() => void) | null = null
 
-    return () => window.clearTimeout(timer)
+    const finish = () => {
+      if (finished) {
+        return
+      }
+
+      finished = true
+
+      if (baseTimer !== null) {
+        window.clearTimeout(baseTimer)
+      }
+
+      if (fallbackTimer !== null) {
+        window.clearTimeout(fallbackTimer)
+      }
+
+      unsubscribe?.()
+      rewardReturnRef.current?.()
+    }
+
+    // The celebration stays visible for the base delay, but the real voice end
+    // decides the actual navigation so a long locution is never cut.
+    const scheduleBaseDelay = () => {
+      const elapsed = Date.now() - confirmedAt
+      baseTimer = window.setTimeout(finish, Math.max(0, REWARD_RETURN_DELAY_MS - elapsed))
+    }
+
+    if (busy > 0) {
+      unsubscribe = onVoiceIdle(scheduleBaseDelay)
+      // Bound the wait in case the real end event never fires.
+      fallbackTimer = window.setTimeout(
+        finish,
+        resolveRewardReturnDelay(REWARD_RETURN_DELAY_MS, busy),
+      )
+    } else {
+      scheduleBaseDelay()
+    }
+
+    return () => {
+      finished = true
+
+      if (baseTimer !== null) {
+        window.clearTimeout(baseTimer)
+      }
+
+      if (fallbackTimer !== null) {
+        window.clearTimeout(fallbackTimer)
+      }
+
+      unsubscribe?.()
+    }
   }, [rewardPending, demoMode])
 
   function handleConfirmGift() {
@@ -161,6 +237,7 @@ export function MissionPanel({
         <MissionGameSlot
           mission={mission}
           cameraEnabled={cameraEnabled}
+          audioPreferences={audioPreferences}
           onComplete={onGameComplete}
           onSaveRecording={onSaveRecording}
         />

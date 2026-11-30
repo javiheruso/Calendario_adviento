@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { playAudioAsset } from '../../audio/audioPackBridge'
 import { getAsset, type AssetId } from '../../domain/assets'
 import {
   MATH_AID_MESSAGES,
@@ -153,6 +154,7 @@ export function MathLockGame({ onComplete }: MissionGameProps) {
     const outcome = submitMathCode(state)
 
     if (outcome.result === 'unlocked') {
+      playAudioAsset('effect.chest')
       setState(outcome.state)
       setFeedback('¡Cofre abierto! El código 695 era el correcto.')
       return
@@ -168,6 +170,8 @@ export function MathLockGame({ onComplete }: MissionGameProps) {
       return
     }
 
+    playAudioAsset('effect.error')
+    playAudioAsset('voice.trasto.day14.codigo-error')
     setFeedback('Ese código no abre el cofre. Puedes borrarlo y probar de nuevo.')
   }
 

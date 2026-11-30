@@ -1,4 +1,5 @@
 import type { AlbumSaveOutcome, SaveRecordingToAlbumInput } from '../domain/album'
+import type { AudioPreferences } from '../domain/audioPreferences'
 import type { MissionDefinition } from '../domain/types'
 import { MISSION_GAMES } from './missionGames'
 
@@ -6,6 +7,7 @@ interface MissionGameSlotProps {
   mission: MissionDefinition
   /** Local parental switch; games must not request media when false. */
   cameraEnabled: boolean
+  audioPreferences: AudioPreferences
   /** Opens the existing hint and gift/star flow once the game succeeds. */
   onComplete: () => void
   onSaveRecording?: (
@@ -16,6 +18,7 @@ interface MissionGameSlotProps {
 export function MissionGameSlot({
   mission,
   cameraEnabled,
+  audioPreferences,
   onComplete,
   onSaveRecording,
 }: MissionGameSlotProps) {
@@ -26,6 +29,7 @@ export function MissionGameSlot({
       <Game
         mission={mission}
         cameraEnabled={cameraEnabled}
+        audioPreferences={audioPreferences}
         onComplete={onComplete}
         onSaveRecording={onSaveRecording}
       />

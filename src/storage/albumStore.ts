@@ -13,21 +13,35 @@ import {
   buildAlbumMediaMetadata,
   buildAlbumZipManifest,
   createAlbumMediaId,
+  resolveAlbumMediaType,
   sortAlbumMedia,
+  type AlbumDay,
   type AlbumMediaMetadata,
   type AlbumMediaSource,
   type NewAlbumMetadataInput,
 } from '../domain/album'
-import type { MissionDay } from '../domain/types'
+import { SPECIAL_DAY } from '../domain/types'
+import { SPECIAL_TRASTO_PHOTO_ID } from '../domain/special25'
 import { AlbumStorageError, mapAlbumStorageError, type AlbumDatabase } from './albumDb'
 import { buildZip } from './zip'
 
 export interface SaveAlbumMediaInput {
-  readonly day: MissionDay
+  readonly day: AlbumDay
   readonly blob: Blob
   readonly mimeType: string
   readonly fileName?: string | null
   readonly source: AlbumMediaSource
+}
+
+export interface SaveSpecialTrastoPhotoInput {
+  readonly blob: Blob
+  readonly mimeType: string
+  readonly fileName?: string | null
+}
+
+export interface SpecialTrastoPhoto {
+  readonly metadata: AlbumMediaMetadata
+  readonly blob: Blob
 }
 
 export interface AlbumExportResult {
@@ -42,6 +56,12 @@ export interface AlbumStore {
   getBlob(id: string): Promise<Blob | null>
   save(input: SaveAlbumMediaInput): Promise<AlbumMediaMetadata>
   remove(id: string): Promise<void>
+  /** Upserts the adult-provided Trasto photo under a fixed day 25 id. */
+  saveSpecialTrastoPhoto(input: SaveSpecialTrastoPhotoInput): Promise<AlbumMediaMetadata>
+  /** Loads the configured Trasto photo, or `null` when none exists. */
+  getSpecialTrastoPhoto(): Promise<SpecialTrastoPhoto | null>
+  /** Removes only the adult-provided Trasto photo; other day 25 memories stay. */
+  removeSpecialTrastoPhoto(): Promise<void>
   exportAll(): Promise<AlbumExportResult>
 }
 
@@ -111,6 +131,62 @@ export function createAlbumStore(
     async remove(id) {
       try {
         await database.delete(id)
+      } catch (error) {
+        throw asStorageError(error)
+      }
+    },
+
+    async saveSpecialTrastoPhoto(input) {
+      const resolved = resolveAlbumMediaType(input.mimeType, input.fileName)
+
+      if (!resolved || resolved.kind !== 'photo') {
+        throw new AlbumValidationError(
+          'unsupported-type',
+          'The Trasto photo must be a supported image.',
+        )
+      }
+
+      const timestamp = now()
+      const metadata = buildAlbumMediaMetadata(
+        {
+          day: SPECIAL_DAY,
+          mimeType: resolved.mimeType,
+          fileName: input.fileName ?? 'foto-trasto-dia-25.jpg',
+          byteSize: input.blob.size,
+          source: 'special',
+        },
+        { id: SPECIAL_TRASTO_PHOTO_ID, now: timestamp },
+      )
+
+      try {
+        await database.put({ metadata, blob: input.blob })
+      } catch (error) {
+        throw asStorageError(error)
+      }
+
+      return metadata
+    },
+
+    async getSpecialTrastoPhoto() {
+      try {
+        const listed = await database.listMetadata()
+        const metadata = listed.find((entry) => entry.id === SPECIAL_TRASTO_PHOTO_ID)
+
+        if (!metadata) {
+          return null
+        }
+
+        const blob = await database.getBlob(SPECIAL_TRASTO_PHOTO_ID)
+
+        return blob ? { metadata, blob } : null
+      } catch (error) {
+        throw asStorageError(error)
+      }
+    },
+
+    async removeSpecialTrastoPhoto() {
+      try {
+        await database.delete(SPECIAL_TRASTO_PHOTO_ID)
       } catch (error) {
         throw asStorageError(error)
       }

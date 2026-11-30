@@ -1,11 +1,26 @@
 import { test } from 'node:test'
 import { strict as assert } from 'node:assert'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import {
   AUDIO_CATALOG,
+  audioEntryDurationSeconds,
   getAudio,
   isAudioId,
   type AudioEntry,
 } from '../src/domain/audioCatalog'
+import {
+  AUDIO_EVENTS,
+  getAudioEvent,
+  isAudioEventId,
+  type AudioEventId,
+} from '../src/domain/audioEvents'
+import {
+  VOICE_TAIL_MS,
+  isVoiceSlotActive,
+  planVoiceRequest,
+  voiceSlotEndsAt,
+} from '../src/domain/audioTimeline'
 import {
   DEFAULT_AUDIO_PREFERENCES,
   MUSIC_DUCKING_GAIN,
@@ -16,11 +31,17 @@ import {
   type AudioPreferences,
 } from '../src/domain/audioPreferences'
 import {
+  PUBLISHED_AUDIO_ASSETS,
+  PUBLISHED_AUDIO_COUNT,
+} from '../src/domain/publishedAudioAssets'
+import {
   AUDIO_PREFERENCES_KEY,
   AUDIO_PREFERENCES_SCHEMA_VERSION,
   loadAudioPreferences,
   saveAudioPreferences,
 } from '../src/storage/audioPreferences'
+
+const PROJECT_ROOT = resolve(__dirname, '../../..')
 
 class MemoryStorage implements Storage {
   private readonly data = new Map<string, string>()
@@ -244,4 +265,248 @@ test('audio preference save reports failure instead of pretending success', () =
 
   assert.equal(saveAudioPreferences(DEFAULT_AUDIO_PREFERENCES, storage), false)
   assert.equal(saveAudioPreferences(DEFAULT_AUDIO_PREFERENCES, null), false)
+})
+
+test('the published catalog carries all 236 final MP3 files', () => {
+  assert.equal(PUBLISHED_AUDIO_COUNT, 236)
+  assert.equal(PUBLISHED_AUDIO_ASSETS.length, 236)
+  assert.equal(new Set(PUBLISHED_AUDIO_ASSETS.map((asset) => asset.key)).size, 236)
+  assert.equal(new Set(PUBLISHED_AUDIO_ASSETS.map((asset) => asset.src)).size, 236)
+
+  for (const asset of PUBLISHED_AUDIO_ASSETS) {
+    assert.match(
+      asset.src,
+      /^assets\/audio\/final\/[a-z0-9/_-]+\.mp3$/,
+      `${asset.key} must use a Pages-safe public path`,
+    )
+    assert.ok(asset.durationSeconds > 0, `${asset.key} must have a duration`)
+  }
+
+  // The fallback cue catalog stays synthesized; final playback lives in the
+  // published pack catalog instead of duplicating 236 file entries here.
+  const fileEntries = catalogEntries().filter(([, entry]) => entry.kind === 'file')
+  assert.equal(fileEntries.length, 0)
+
+  const serialized = JSON.stringify(AUDIO_CATALOG)
+  assert.doesNotMatch(serialized, /assets\/audio\/final/i)
+  assert.doesNotMatch(serialized, /\.mp3/i)
+})
+
+test('semantic audio events resolve to existing catalog cues', () => {
+  const eventIds = Object.keys(AUDIO_EVENTS) as AudioEventId[]
+
+  assert.ok(eventIds.length > 0)
+
+  for (const id of eventIds) {
+    assert.equal(isAudioEventId(id), true, id)
+
+    const event = getAudioEvent(id)
+    const entry = getAudio(event.cue) as AudioEntry
+
+    assert.equal(entry.channel, event.channel, id)
+    assert.equal(entry.provisional, true, id)
+    assert.notEqual(entry.kind, 'file', id)
+
+    const expectedDelivery =
+      event.channel === 'effects'
+        ? 'effect'
+        : event.channel === 'voice'
+          ? 'voice'
+          : 'music'
+    assert.equal(event.delivery, expectedDelivery, id)
+  }
+
+  assert.equal(isAudioEventId('missing.event'), false)
+})
+
+test('the app shell asks for semantic events instead of raw effect ids', () => {
+  const source = readFileSync(resolve(PROJECT_ROOT, 'src/App.tsx'), 'utf8')
+  const bridge = readFileSync(
+    resolve(PROJECT_ROOT, 'src/audio/audioPackBridge.ts'),
+    'utf8',
+  )
+
+  assert.match(source, /playMissionComplete\(view\.day\)/)
+  assert.match(source, /playGiftConfirmed\(/)
+  assert.match(source, /playDoor\(\)/)
+  assert.match(source, /playMissionHint\(view\.day\)/)
+  assert.match(source, /playEvent\('audio\.test'\)/)
+  assert.doesNotMatch(source, /playEffect\('effect\./)
+
+  // The synthesized fallback stays in one place: the local bridge, never a
+  // component.
+  assert.match(bridge, /audioManager\.playEvent\('mission\.complete'\)/)
+  assert.match(bridge, /audioManager\.playEvent\('gift\.confirmed'\)/)
+})
+
+test('the approved welcome and music policy stay wired to the shell', () => {
+  const app = readFileSync(resolve(PROJECT_ROOT, 'src/App.tsx'), 'utf8')
+  const bridge = readFileSync(
+    resolve(PROJECT_ROOT, 'src/audio/audioPackBridge.ts'),
+    'utf8',
+  )
+  const welcome = readFileSync(
+    resolve(PROJECT_ROOT, 'src/components/WelcomeNarration.tsx'),
+    'utf8',
+  )
+
+  // Welcome: explicit click and a visible replay label.
+  assert.match(app, /playWelcomeNarration\(\)/)
+  assert.match(app, /<WelcomeNarration/)
+  assert.match(welcome, /data-welcome-play/)
+  assert.match(welcome, /Volver a escuchar la bienvenida/)
+
+  // Calendar and mission surfaces.
+  assert.match(app, /playCalendarMusic\(\)/)
+  assert.match(app, /playMissionMusic\(view\.day\)/)
+  assert.match(bridge, /resolveMissionMusicSurface/)
+
+  // The fanfare belongs to the all-24-stars moment.
+  assert.match(bridge, /total > 0 && stars >= total/)
+  assert.match(bridge, /playCelebrationMusic\(\)/)
+})
+
+test('the file playback seam stays active for published assets', () => {
+  const manager = readFileSync(
+    resolve(PROJECT_ROOT, 'src/audio/audioManager.ts'),
+    'utf8',
+  )
+  const catalog = readFileSync(
+    resolve(PROJECT_ROOT, 'src/domain/audioCatalog.ts'),
+    'utf8',
+  )
+
+  assert.match(catalog, /kind: 'file'/)
+  assert.match(manager, /loadBuffer/)
+  assert.match(manager, /resolveAssetPath/)
+  assert.match(manager, /entry\.kind === 'file'/)
+  assert.match(manager, /startFileMusic/)
+})
+
+test('the manager routes every voice through the single-voice lifecycle', () => {
+  const source = readFileSync(
+    resolve(PROJECT_ROOT, 'src/audio/audioManager.ts'),
+    'utf8',
+  )
+
+  assert.match(source, /planVoiceRequest/)
+  assert.match(source, /this\.currentVoice/)
+  assert.match(source, /this\.queuedVoice/)
+  assert.match(source, /finishVoice/)
+  assert.match(source, /isCancelled/)
+})
+
+test('declared and provisional cue durations stay positive and finite', () => {
+  for (const [id, entry] of catalogEntries()) {
+    const duration = audioEntryDurationSeconds(entry)
+
+    if (entry.kind === 'silent') {
+      assert.equal(duration, null, id)
+      continue
+    }
+
+    if (entry.kind === 'file') {
+      if (entry.durationSeconds !== undefined) {
+        assert.ok(
+          Number.isFinite(entry.durationSeconds) && entry.durationSeconds > 0,
+          `${id} declared duration`,
+        )
+      }
+      continue
+    }
+
+    const span = entry.tones.reduce(
+      (end, tone) => Math.max(end, (tone.start ?? 0) + tone.duration),
+      0,
+    )
+
+    assert.ok(duration !== null && duration > 0, `${id} duration`)
+    assert.equal(duration, span, `${id} duration must match the tone span`)
+
+    if (entry.loopSeconds !== undefined) {
+      assert.ok(entry.loopSeconds >= span, `${id} loop must cover its pattern`)
+    }
+  }
+
+  const declaredFile: AudioEntry = {
+    kind: 'file',
+    channel: 'voice',
+    provisional: true,
+    label: 'Synthetic contract fixture',
+    src: 'assets/audio/test.mp3',
+    durationSeconds: 2.5,
+  }
+
+  assert.equal(audioEntryDurationSeconds(declaredFile), 2.5)
+})
+
+test('the single-voice planner starts, queues and ignores using declared windows', () => {
+  const active = {
+    id: 'voice.trasto.welcome',
+    endsAtMs: voiceSlotEndsAt(1_000, 2),
+  }
+
+  assert.equal(active.endsAtMs, 1_000 + 2_000 + VOICE_TAIL_MS)
+  assert.equal(isVoiceSlotActive(active, 2_000), true)
+  assert.equal(isVoiceSlotActive(active, active.endsAtMs ?? 0), false)
+
+  assert.equal(
+    planVoiceRequest({
+      active: null,
+      queuedId: null,
+      requestedId: 'voice.trasto.welcome',
+      nowMs: 0,
+    }),
+    'start',
+  )
+
+  assert.equal(
+    planVoiceRequest({
+      active,
+      queuedId: null,
+      requestedId: 'voice.trasto.welcome',
+      nowMs: 2_000,
+    }),
+    'ignore',
+  )
+
+  assert.equal(
+    planVoiceRequest({
+      active,
+      queuedId: null,
+      requestedId: 'voice.trasto.celebrate',
+      nowMs: 2_000,
+    }),
+    'queue',
+  )
+
+  assert.equal(
+    planVoiceRequest({
+      active,
+      queuedId: 'voice.trasto.celebrate',
+      requestedId: 'voice.trasto.celebrate',
+      nowMs: 2_000,
+    }),
+    'ignore',
+  )
+
+  assert.equal(
+    planVoiceRequest({
+      active,
+      queuedId: null,
+      requestedId: 'voice.trasto.celebrate',
+      nowMs: (active.endsAtMs ?? 0) + 1,
+    }),
+    'start',
+  )
+
+  assert.equal(
+    planVoiceRequest({
+      active: { id: 'voice.trasto.welcome', endsAtMs: null },
+      queuedId: null,
+      requestedId: 'voice.trasto.celebrate',
+      nowMs: 999_999,
+    }),
+    'queue',
+  )
 })

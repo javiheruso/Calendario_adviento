@@ -29,8 +29,8 @@ The definitive WebP set extracted from `recursos/Trasto_recursos_web.zip` into `
 | Check | Command / method | Result |
 |-------|------------------|--------|
 | Catalog file existence | `npm test` → `test/assets.test.ts` | Every `kind: 'image'` entry resolves to a non-empty file under `public/`. |
-| Primary shell references | `npm test` → `test/shellAssets.test.ts` | The header logo, backdrop, calendar banner, door states, star tree, mission banner and album book reference non-provisional final images, and no faint frame layer hides them. |
-| Built output and Pages base | `npm run verify:pages` | 119 URLs served; 115 catalog images present in `dist/` and resolved under `/calendario_adviento/`; the production bundle still references the 11 primary shell artwork filenames. |
+| Primary shell references | `npm test` → `test/shellAssets.test.ts` | The header logo, backdrop, calendar banner, door states, star tree, mission banner, album book and the day 25 physical templates reference non-provisional final images, and no faint frame layer hides them. |
+| Built output and Pages base | `npm run verify:pages -- Calendario_adviento` | 357 URLs served; 117 catalog images and 236 final MP3 files present in `dist/` and resolved under `/Calendario_adviento/`; the production bundle still references the 11 primary shell artwork filenames, contains the 236 audio files and publishes no ZIP, manifest or README. |
 | Format and dimensions | `file` + `ffprobe` on every final file | 120 final files: 111 with alpha (`yuva420p`/`argb`), 9 without alpha (`yuv420p`). No missing or zero-byte catalog files. |
 | Hotspot alignment, day 6 | Cropped each measured rectangle from `taller_A` and `taller_B` with `ffmpeg`, reviewed side by side | The seven regions contain the intended change in both images. |
 | Hotspot alignment, day 19 | Cropped each measured rectangle from `escena_objetos` | The six regions contain the gift, bell, candy cane, Santa hat, blue bauble and star. |
@@ -53,6 +53,7 @@ The definitive WebP set extracted from `recursos/Trasto_recursos_web.zip` into `
 | Star states | `00_comunes/interfaz/estrella_apagada.webp`, `estrella_encendida.webp` | 1254×1254 |
 | Characters | `00_comunes/personajes/*.webp` | 1024×1536, 1312×1199, 1199×1312 or 1024×1536 |
 | Bells and stand | `18_campanas/*.webp` | 1254×1254; stand 1448×1086 |
+| Day 25 physical keepsakes | `25_despedida_fisica/plantilla_carta.webp`, `plantilla_diploma.webp` | 1086×1448 each |
 
 ## Provisional placeholders that remain
 
@@ -70,13 +71,13 @@ The day 2 memory pairs are not provisional: they reuse existing final Rodolfo, s
 
 ## Unused final files
 
-The background town/workshop images are now rendered: the child calendar uses the town pair and the mission surfaces use the workshop pair, each with a wide and a portrait variant. The ornate frames are rendered at full strength: the calendar frame as a banner and the general frame as the mission hero container, not near-invisible background layers. These five remaining files are optional UI or physical-print material, not missing dependencies:
+The background town/workshop images are now rendered: the child calendar uses the town pair and the mission surfaces use the workshop pair, each with a wide and a portrait variant. The ornate frames are rendered at full strength: the calendar frame as a banner and the general frame as the mission hero container, not near-invisible background layers. These three remaining files are optional UI material, not missing dependencies:
 
 - `00_comunes/interfaz/boton_rojo.webp`
 - `00_comunes/interfaz/boton_verde.webp`
 - `00_comunes/interfaz/cartel_madera.webp`
-- `25_despedida_fisica/plantilla_carta.webp`
-- `25_despedida_fisica/plantilla_diploma.webp`
+
+The two `25_despedida_fisica` templates are no longer unused: the day 25 adult panel renders them as printable links (`special25.letter` and `special25.diploma`) and the special explicitly keeps them as the physical keepsakes. They are not replaced by the digital memory.
 
 ## Limits of this verification
 

@@ -12,7 +12,18 @@
  *
  * This module is the only place that touches Web Audio or loads audio files.
  */
-import { getAudio, isAudioId, type AudioChannel, type AudioEntry, type AudioId, type AudioTone } from '../domain/audioCatalog'
+import {
+  audioEntryDurationSeconds,
+  getAudio,
+  isAudioId,
+  type AudioChannel,
+  type AudioEntry,
+  type AudioId,
+  type AudioTone,
+  type FileAudioEntry,
+} from '../domain/audioCatalog'
+import { getAudioEvent, type AudioEventId } from '../domain/audioEvents'
+import { planVoiceRequest, type VoiceSlot } from '../domain/audioTimeline'
 import {
   DEFAULT_AUDIO_PREFERENCES,
   resolveAudioMix,
@@ -34,15 +45,40 @@ export interface AudioPlayOptions {
   readonly gain?: number
 }
 
+/** Result of a voice request. Only one locution can be audible at a time. */
+export type VoicePlaybackState = 'started' | 'queued' | 'ignored'
+
 interface ActiveSource {
   readonly scope: string
   readonly channel: AudioChannel
   stop(): void
 }
 
+interface CurrentVoice {
+  readonly id: string
+  readonly scope: string
+  readonly startedAtMs: number
+  readonly durationSeconds: number | null
+  stop(): void
+}
+
+interface QueuedVoice {
+  readonly id: string
+  readonly entry: AudioEntry
+  readonly scope: string
+  readonly options: AudioPlayOptions
+}
+
 interface MusicSource {
   readonly scope: string
   stop(): void
+}
+
+interface OneShotLifecycle {
+  /** A voice stopped before its asset finished loading must not start later. */
+  isCancelled?(): boolean
+  onStart?(stop: () => void): void
+  onEnd?(): void
 }
 
 interface ScheduleToneOptions {
@@ -70,8 +106,17 @@ export class AudioManager {
   private snapshot: AudioSnapshot = INITIAL_SNAPSHOT
   private readonly listeners = new Set<() => void>()
   private readonly activeSources = new Set<ActiveSource>()
+  private readonly voiceIdleListeners = new Set<() => void>()
   private readonly bufferCache = new Map<string, AudioBuffer>()
   private currentMusic: MusicSource | null = null
+  private currentVoice: CurrentVoice | null = null
+  private queuedVoice: QueuedVoice | null = null
+  /**
+   * Day 1 owns a choreographed track. During the statue phase the music must be
+   * silent without losing its position in the timeline, so the music channel is
+   * gated instead of stopping the source. A new track always clears the gate.
+   */
+  private musicPaused = false
   private musicSession = 0
   private currentScope = DEFAULT_SCOPE
   private disposed = false
@@ -82,6 +127,18 @@ export class AudioManager {
     this.listeners.add(listener)
     return () => {
       this.listeners.delete(listener)
+    }
+  }
+
+  /**
+   * Notifies when no active or queued locution remains. A screen transition can
+   * wait for the real playback end instead of approximating it from declared
+   * durations, so a long file is never cut.
+   */
+  public readonly onVoiceIdle = (listener: () => void): (() => void) => {
+    this.voiceIdleListeners.add(listener)
+    return () => {
+      this.voiceIdleListeners.delete(listener)
     }
   }
 
@@ -127,10 +184,42 @@ export class AudioManager {
     }
   }
 
+  /**
+   * Plays a semantic event through its catalog mapping.
+   *
+   * The UI never passes cue ids, so replacing a provisional cue with an
+   * authorized recording changes the mapping and the catalog, not the caller.
+   */
+  public playEvent(id: AudioEventId, options: AudioPlayOptions = {}): void {
+    const event = getAudioEvent(id)
+
+    if (event.delivery === 'effect') {
+      this.playEffect(event.cue, options)
+      return
+    }
+
+    if (event.delivery === 'voice') {
+      this.playVoice(event.cue, options)
+      return
+    }
+
+    this.playMusic(event.cue, options)
+  }
+
   /** Effects are fire-and-forget: callers never wait for them to finish. */
   public playEffect(id: AudioId, options: AudioPlayOptions = {}): void {
-    const entry = getAudio(id) as AudioEntry
+    this.playEffectEntry(getAudio(id) as AudioEntry, options)
+  }
 
+  /** Plays a published final MP3 as a fire-and-forget effect. */
+  public playFileEffect(
+    entry: FileAudioEntry,
+    options: AudioPlayOptions = {},
+  ): void {
+    this.playEffectEntry(entry, options)
+  }
+
+  private playEffectEntry(entry: AudioEntry, options: AudioPlayOptions): void {
     if (entry.channel !== 'effects') {
       return
     }
@@ -138,26 +227,82 @@ export class AudioManager {
     this.playOneShot(entry, this.resolveScope(options), options.gain)
   }
 
-  /** Voice playback registers as voice so music ducks while it is audible. */
-  public playVoice(id: AudioId, options: AudioPlayOptions = {}): void {
-    const entry = getAudio(id) as AudioEntry
+  /**
+   * Plays a voice cue without overlapping another locution.
+   *
+   * An identical active or queued cue is ignored, a different cue waits for the
+   * current one to end, and a silent placeholder never occupies the voice slot.
+   * The music channel keeps ducking only while an audible voice source exists.
+   */
+  public playVoice(id: AudioId, options: AudioPlayOptions = {}): VoicePlaybackState {
+    return this.playVoiceEntry(id, getAudio(id) as AudioEntry, options)
+  }
 
-    if (entry.channel !== 'voice') {
-      return
+  /**
+   * Plays a published final MP3 as a voice cue. The entry is a `file` entry
+   * whose `src` is relative to `public/`; the single-voice queue, ducking and
+   * failure handling are identical to a synthesized catalog voice cue.
+   */
+  public playFileVoice(
+    entry: FileAudioEntry,
+    options: AudioPlayOptions = {},
+  ): VoicePlaybackState {
+    return this.playVoiceEntry(entry.src, entry, options)
+  }
+
+  private playVoiceEntry(
+    id: string,
+    entry: AudioEntry,
+    options: AudioPlayOptions,
+  ): VoicePlaybackState {
+    if (entry.channel !== 'voice' || entry.kind === 'silent') {
+      return 'ignored'
     }
 
-    this.playOneShot(entry, this.resolveScope(options), options.gain)
+    const scope = this.resolveScope(options)
+    const action = planVoiceRequest({
+      active: this.voiceSlot(),
+      queuedId: this.queuedVoice?.id ?? null,
+      requestedId: id,
+      nowMs: Date.now(),
+    })
+
+    if (action === 'ignore') {
+      return 'ignored'
+    }
+
+    if (action === 'queue') {
+      this.queuedVoice = { id, entry, scope, options: { ...options } }
+      return 'queued'
+    }
+
+    // Only the real playback end releases the slot, so a declared duration can
+    // never truncate a locution. The pure planner still accepts declared
+    // windows for scheduling and tests.
+    this.startVoice(id, entry, scope, options)
+    return 'started'
   }
 
   /** Starts a music cue, replacing any current one. */
   public playMusic(id: AudioId, options: AudioPlayOptions = {}): void {
-    const entry = getAudio(id) as AudioEntry
+    this.playMusicEntry(getAudio(id) as AudioEntry, options)
+  }
 
+  /** Starts a published final MP3 as music, replacing any current cue. */
+  public playFileMusic(
+    entry: FileAudioEntry,
+    options: AudioPlayOptions = {},
+  ): void {
+    this.playMusicEntry(entry, options)
+  }
+
+  private playMusicEntry(entry: AudioEntry, options: AudioPlayOptions): void {
     if (entry.channel !== 'music') {
       return
     }
 
     this.stopMusic()
+    this.musicPaused = false
     const context = this.ensureContext()
 
     if (!context || !this.channels) {
@@ -252,17 +397,49 @@ export class AudioManager {
 
   public stopMusic(): void {
     this.musicSession += 1
+    this.musicPaused = false
     const music = this.currentMusic
     this.currentMusic = null
     music?.stop()
   }
 
+  /**
+   * Silences the music channel while the current track keeps its position.
+   * Used by the day 1 choreography so the statue pause never desynchronises the
+   * later cues. No-op when no music is playing.
+   */
+  public pauseMusic(): void {
+    if (this.musicPaused) {
+      return
+    }
+
+    this.musicPaused = true
+    this.applyGains()
+  }
+
+  /** Restores the music channel after `pauseMusic`. */
+  public resumeMusic(): void {
+    if (!this.musicPaused) {
+      return
+    }
+
+    this.musicPaused = false
+    this.applyGains()
+  }
+
   public stopVoice(): void {
+    const voice = this.currentVoice
+    this.currentVoice = null
+    this.queuedVoice = null
+    voice?.stop()
+
     for (const source of [...this.activeSources]) {
       if (source.channel === 'voice') {
         source.stop()
       }
     }
+
+    this.notifyVoiceIdle()
   }
 
   /** Audio played inside this scope is stopped by the matching `exitScope`. */
@@ -275,6 +452,16 @@ export class AudioManager {
       this.stopMusic()
     }
 
+    if (this.currentVoice?.scope === scope) {
+      const voice = this.currentVoice
+      this.currentVoice = null
+      voice.stop()
+    }
+
+    if (this.queuedVoice?.scope === scope) {
+      this.queuedVoice = null
+    }
+
     for (const source of [...this.activeSources]) {
       if (source.scope === scope) {
         source.stop()
@@ -284,10 +471,17 @@ export class AudioManager {
     if (this.currentScope === scope) {
       this.currentScope = DEFAULT_SCOPE
     }
+
+    this.notifyVoiceIdle()
   }
 
   public stopAll(): void {
     this.stopMusic()
+
+    const voice = this.currentVoice
+    this.currentVoice = null
+    this.queuedVoice = null
+    voice?.stop()
 
     for (const source of [...this.activeSources]) {
       source.stop()
@@ -296,6 +490,7 @@ export class AudioManager {
     this.activeSources.clear()
     this.currentScope = DEFAULT_SCOPE
     this.applyGains()
+    this.notifyVoiceIdle()
   }
 
   public dispose(): void {
@@ -314,6 +509,106 @@ export class AudioManager {
 
   private resolveScope(options: AudioPlayOptions): string {
     return options.scope ?? this.currentScope
+  }
+
+  private voiceSlot(): VoiceSlot | null {
+    if (!this.currentVoice) {
+      return null
+    }
+
+    return {
+      id: this.currentVoice.id,
+      // A decoded or synthesized source releases the slot on its end event.
+      endsAtMs: null,
+    }
+  }
+
+  private startVoice(
+    id: string,
+    entry: AudioEntry,
+    scope: string,
+    options: AudioPlayOptions,
+  ): void {
+    let cancelled = false
+    const voice: CurrentVoice = {
+      id,
+      scope,
+      startedAtMs: Date.now(),
+      durationSeconds: audioEntryDurationSeconds(entry),
+      stop: () => {
+        cancelled = true
+      },
+    }
+
+    this.currentVoice = voice
+
+    this.playOneShot(entry, scope, options.gain, {
+      isCancelled: () => cancelled,
+      onStart: (stop) => {
+        voice.stop = () => {
+          cancelled = true
+          stop()
+        }
+
+        if (cancelled) {
+          voice.stop()
+        }
+      },
+      onEnd: () => {
+        this.finishVoice(voice)
+      },
+    })
+  }
+
+  private finishVoice(voice: CurrentVoice): void {
+    if (this.currentVoice !== voice) {
+      return
+    }
+
+    this.currentVoice = null
+    const queued = this.queuedVoice
+    this.queuedVoice = null
+
+    if (!queued) {
+      this.notifyVoiceIdle()
+      return
+    }
+
+    this.startVoice(queued.id, queued.entry, queued.scope, queued.options)
+  }
+
+  private notifyVoiceIdle(): void {
+    if (this.currentVoice || this.queuedVoice) {
+      return
+    }
+
+    for (const listener of [...this.voiceIdleListeners]) {
+      listener()
+    }
+  }
+
+  /**
+   * Milliseconds covered by the declared manifest durations of the active and
+   * queued locutions. It lets a screen transition wait for a narration without
+   * depending on the real decoded length, which is still authoritative: the
+   * manager never truncates a locution, and this value only delays a change.
+   */
+  public voiceBusyMs(): number {
+    const now = Date.now()
+    const current = this.currentVoice
+    const currentRemaining =
+      current && current.durationSeconds !== null
+        ? Math.max(
+            0,
+            current.startedAtMs + current.durationSeconds * 1000 - now,
+          )
+        : 0
+    const queued = this.queuedVoice?.entry
+    const queuedDuration = queued
+      ? (audioEntryDurationSeconds(queued) ?? 0) * 1000
+      : 0
+
+    return currentRemaining + queuedDuration
   }
 
   private ensureContext(): AudioContext | null {
@@ -411,14 +706,21 @@ export class AudioManager {
     }
   }
 
-  private playOneShot(entry: AudioEntry, scope: string, extraGain?: number): void {
+  private playOneShot(
+    entry: AudioEntry,
+    scope: string,
+    extraGain?: number,
+    lifecycle?: OneShotLifecycle,
+  ): void {
     if (entry.kind === 'silent') {
+      lifecycle?.onEnd?.()
       return
     }
 
     const context = this.ensureContext()
 
     if (!context || !this.channels) {
+      lifecycle?.onEnd?.()
       return
     }
 
@@ -426,17 +728,40 @@ export class AudioManager {
 
     const start = () => {
       if (!this.context || !this.channels) {
+        lifecycle?.onEnd?.()
         return
       }
 
       if (entry.kind === 'file') {
-        void this.playFileOnce(context, entry, destination, scope, extraGain)
+        void this.playFileOnce(
+          context,
+          entry,
+          destination,
+          scope,
+          extraGain,
+          lifecycle,
+        )
         return
       }
 
-      this.scheduleTones(context, entry.tones, destination, scope, entry.channel, {
-        extraGain,
-      })
+      const source = this.scheduleTones(
+        context,
+        entry.tones,
+        destination,
+        scope,
+        entry.channel,
+        {
+          extraGain,
+          onEnded: lifecycle?.onEnd,
+        },
+      )
+
+      if (lifecycle?.isCancelled?.()) {
+        source.stop()
+        return
+      }
+
+      lifecycle?.onStart?.(() => source.stop())
     }
 
     if (context.state === 'running') {
@@ -448,6 +773,8 @@ export class AudioManager {
     void this.resumeContext(context).then((running) => {
       if (running) {
         start()
+      } else {
+        lifecycle?.onEnd?.()
       }
     })
   }
@@ -554,10 +881,16 @@ export class AudioManager {
     destination: AudioNode,
     scope: string,
     extraGain?: number,
+    lifecycle?: OneShotLifecycle,
   ): Promise<void> {
     const buffer = await this.loadBuffer(context, entry)
 
-    if (!buffer || this.context !== context) {
+    if (
+      !buffer ||
+      this.context !== context ||
+      lifecycle?.isCancelled?.()
+    ) {
+      lifecycle?.onEnd?.()
       return
     }
 
@@ -568,6 +901,8 @@ export class AudioManager {
       node.buffer = buffer
       node.connect(gain)
       gain.connect(destination)
+
+      let finished = false
 
       const active: ActiveSource = {
         scope,
@@ -583,21 +918,31 @@ export class AudioManager {
       }
 
       const finish = () => {
+        if (finished) {
+          return
+        }
+
+        finished = true
         this.activeSources.delete(active)
+
         try {
           gain.disconnect()
         } catch {
           // Already disconnected.
         }
+
         this.applyGains()
+        lifecycle?.onEnd?.()
       }
 
       node.onended = finish
       this.activeSources.add(active)
       this.applyGains()
       node.start()
+      lifecycle?.onStart?.(active.stop)
     } catch {
       this.reportAssetFailure()
+      lifecycle?.onEnd?.()
     }
   }
 
@@ -650,7 +995,12 @@ export class AudioManager {
     }
 
     try {
-      const response = await fetch(resolveAssetPath(entry.src))
+      // Final entries stay `public/`-relative, so Vite's base path still
+      // applies to the published asset.
+      const url = entry.src.startsWith('/')
+        ? entry.src
+        : resolveAssetPath(entry.src)
+      const response = await fetch(url)
 
       if (!response.ok) {
         throw new Error('Audio asset request failed.')
@@ -676,7 +1026,7 @@ export class AudioManager {
     )
     const mix = resolveAudioMix(this.preferences, { voiceActive })
 
-    this.setGain(this.channels.music, mix.music)
+    this.setGain(this.channels.music, this.musicPaused ? 0 : mix.music)
     this.setGain(this.channels.voice, mix.voice)
     this.setGain(this.channels.effects, mix.effects)
   }

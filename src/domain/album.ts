@@ -6,15 +6,29 @@
  * adapter, the parental panel and the day 7 recording can share the same
  * validation, naming and sorting rules without a browser test runner.
  */
-import type { MissionDay } from './types'
+import { SPECIAL_DAY, MISSION_DAYS, type MissionDay } from './types'
+
+/** The album keeps the 24 mission days plus the independent day 25 special. */
+export type AlbumDay = MissionDay | typeof SPECIAL_DAY
+
+export const ALBUM_DAYS: readonly AlbumDay[] = [...MISSION_DAYS, SPECIAL_DAY]
+
+export function isAlbumDay(value: unknown): value is AlbumDay {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    (value === SPECIAL_DAY ||
+      MISSION_DAYS.includes(value as (typeof MISSION_DAYS)[number]))
+  )
+}
 
 export type AlbumMediaKind = 'photo' | 'video'
-export type AlbumMediaSource = 'recording' | 'import' | 'capture'
+export type AlbumMediaSource = 'recording' | 'import' | 'capture' | 'special'
 
 /** Metadata stored in IndexedDB. The blob itself lives in another store. */
 export interface AlbumMediaMetadata {
   readonly id: string
-  readonly day: MissionDay
+  readonly day: AlbumDay
   readonly kind: AlbumMediaKind
   readonly mimeType: string
   readonly fileName: string
@@ -24,7 +38,7 @@ export interface AlbumMediaMetadata {
 }
 
 export interface NewAlbumMetadataInput {
-  readonly day: MissionDay
+  readonly day: AlbumDay
   readonly mimeType: string
   readonly fileName?: string | null
   readonly byteSize: number
@@ -210,8 +224,11 @@ export function buildAlbumMediaMetadata(
   input: NewAlbumMetadataInput,
   options: AlbumMetadataOptions,
 ): AlbumMediaMetadata {
-  if (!Number.isInteger(input.day) || input.day < 1 || input.day > 24) {
-    throw new AlbumValidationError('invalid-day', 'The mission day must be between 1 and 24.')
+  if (!isAlbumDay(input.day)) {
+    throw new AlbumValidationError(
+      'invalid-day',
+      'The album day must be between 1 and 25.',
+    )
   }
 
   if (!Number.isInteger(input.byteSize) || input.byteSize <= 0) {
@@ -240,7 +257,9 @@ export function buildAlbumMediaMetadata(
       ? `grabacion-dia-${padTwo(input.day)}`
       : input.source === 'capture'
         ? `foto-dia-${padTwo(input.day)}`
-        : `recuerdo-dia-${padTwo(input.day)}`
+        : input.source === 'special'
+          ? `foto-trasto-dia-${padTwo(input.day)}`
+          : `recuerdo-dia-${padTwo(input.day)}`
 
   return {
     id: options.id,
@@ -277,7 +296,7 @@ export function sortAlbumMedia(
 }
 
 export interface AlbumDayGroup {
-  readonly day: MissionDay
+  readonly day: AlbumDay
   readonly entries: readonly AlbumMediaMetadata[]
   readonly byteSize: number
 }
@@ -285,7 +304,7 @@ export interface AlbumDayGroup {
 export function groupAlbumMediaByDay(
   entries: readonly AlbumMediaMetadata[],
 ): AlbumDayGroup[] {
-  const groups = new Map<MissionDay, AlbumMediaMetadata[]>()
+  const groups = new Map<AlbumDay, AlbumMediaMetadata[]>()
 
   for (const entry of sortAlbumMedia(entries)) {
     const current = groups.get(entry.day) ?? []

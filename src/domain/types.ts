@@ -40,6 +40,15 @@ export const MISSION_DAYS: readonly MissionDay[] = [
 export const TOTAL_MISSIONS = MISSION_DAYS.length
 
 /**
+ * The digital day 25 special is deliberately outside `MissionDay`: it never
+ * counts as a mission, never writes progress and never grants a star. It only
+ * shares the album day namespace so its memories can live beside the others.
+ */
+export const SPECIAL_DAY = 25 as const
+
+export type SpecialDay = typeof SPECIAL_DAY
+
+/**
  * Mechanic identifier used to route a day to its game component in P1.
  * The games themselves are out of scope for P0.
  */

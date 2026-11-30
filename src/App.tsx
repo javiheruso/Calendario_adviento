@@ -1,6 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { MissionAudioScope } from './audio/MissionAudioScope'
+import { Special25AudioScope } from './audio/Special25AudioScope'
 import { audioManager } from './audio/audioManager'
+import {
+  playCalendarMusic,
+  playDoor,
+  playGiftConfirmed,
+  playMissionComplete,
+  playMissionHint,
+  playMissionMusic,
+  playWelcomeNarration,
+  stopMusic,
+} from './audio/audioPackBridge'
 import { useAudioSnapshot } from './audio/useAudioSnapshot'
 import { AdultGate } from './components/AdultGate'
 import { AdultPanel } from './components/AdultPanel'
@@ -9,7 +20,9 @@ import { AssetGlyph } from './components/AssetGlyph'
 import { CalendarGrid } from './components/CalendarGrid'
 import { ChildAudioBar } from './components/ChildAudioBar'
 import { MissionPanel } from './components/MissionPanel'
+import { Special25Panel } from './components/Special25Panel'
 import { StarTree } from './components/StarTree'
+import { WelcomeNarration } from './components/WelcomeNarration'
 import type { AlbumSaveOutcome, SaveRecordingToAlbumInput } from './domain/album'
 import { getAsset, type AssetId } from './domain/assets'
 import { getDayStatus, getReleasedDaysWithoutStar } from './domain/calendar'
@@ -68,6 +81,7 @@ type View =
   | { kind: 'adult-panel' }
   | { kind: 'adult-album' }
   | { kind: 'preview'; day: MissionDay }
+  | { kind: 'special-25'; preview: boolean }
 
 type FocusableView = View['kind']
 
@@ -83,6 +97,7 @@ const VIEW_HEADING_IDS: Readonly<Record<FocusableView, string>> = {
   'adult-gate': 'adult-gate-title',
   'adult-panel': 'adult-title',
   'adult-album': 'album-title',
+  'special-25': 'special25-title',
 }
 
 interface FocusRequest {
@@ -112,6 +127,7 @@ export default function App() {
   const [demoProgress, setDemoProgress] = useState<ProgressState>(loadDemoProgress)
   const [view, setView] = useState<View>({ kind: 'calendar' })
   const [celebratedDay, setCelebratedDay] = useState<MissionDay | null>(null)
+  const [welcomePlayed, setWelcomePlayed] = useState(false)
   const [persistenceError, setPersistenceError] = useState(false)
   const [demoPersistenceError, setDemoPersistenceError] = useState(false)
   const [adultError, setAdultError] = useState<string | null>(null)
@@ -143,6 +159,25 @@ export default function App() {
       audioManager.stopAll()
     }
   }, [])
+
+  // Background music follows the approved surface policy. It starts only after
+  // the audio context is running from an explicit gesture, and every view
+  // change stops the previous surface before the next one starts.
+  useEffect(() => {
+    if (audioSnapshot.status !== 'running') {
+      return
+    }
+
+    if (view.kind === 'calendar') {
+      playCalendarMusic()
+    } else if (view.kind === 'mission' || view.kind === 'preview') {
+      playMissionMusic(view.day)
+    }
+
+    return () => {
+      stopMusic()
+    }
+  }, [view, audioSnapshot.status])
 
   // Demo and preview are structural adult surfaces: without an unlocked
   // session they cannot change date access or switch the progress store.
@@ -267,10 +302,31 @@ export default function App() {
 
   function handleAudioInteract() {
     void audioManager.unlock()
+
+    // The view effect starts the surface music once the context reports
+    // `running`; this covers an already-unlocked second interaction.
+    if (view.kind === 'calendar' && audioSnapshot.status === 'running') {
+      playCalendarMusic()
+    }
+  }
+
+  /**
+   * The welcome narration starts only from this explicit click. The card stays
+   * visible afterwards so the child can replay it at any time.
+   */
+  function handlePlayWelcome() {
+    void audioManager.unlock()
+    playWelcomeNarration()
+
+    if (audioSnapshot.status === 'running') {
+      playCalendarMusic()
+    }
+
+    setWelcomePlayed(true)
   }
 
   function handleTestAudio() {
-    audioManager.playEffect('effect.success')
+    audioManager.playEvent('audio.test')
   }
 
   function handleStopAudio() {
@@ -284,10 +340,45 @@ export default function App() {
       return
     }
 
+    // Leaving the calendar on purpose drops a still-playing welcome so it does
+    // not compete with the mission intro or its music.
+    audioManager.stopVoice()
+    playDoor()
     setView({ kind: 'mission', day })
   }
 
+  function handleOpenSpecial() {
+    audioManager.stopVoice()
+    setView({ kind: 'special-25', preview: false })
+  }
+
+  function handlePreviewSpecial() {
+    if (!adultUnlocked) {
+      return
+    }
+
+    setView({ kind: 'special-25', preview: true })
+  }
+
+  function handleSpecialBack() {
+    if (view.kind === 'special-25' && view.preview) {
+      pendingFocusRef.current = {
+        viewKey: 'adult-panel',
+        selector: '[data-open-special25]',
+      }
+      setView({ kind: 'adult-panel' })
+      return
+    }
+
+    pendingFocusRef.current = {
+      viewKey: 'calendar',
+      selector: '[data-special25]',
+    }
+    setView({ kind: 'calendar' })
+  }
+
   function handleOpenAdultArea() {
+    audioManager.stopVoice()
     setAdultError(null)
     setView(adultUnlocked ? { kind: 'adult-panel' } : { kind: 'adult-gate' })
   }
@@ -675,6 +766,8 @@ export default function App() {
             onLock={handleLockAdultArea}
             onBackToChild={handleBackToChild}
             onOpenAlbum={handleOpenAlbum}
+            onPreviewSpecial={handlePreviewSpecial}
+            albumStore={albumStore}
             onChangeAudio={commitAudioPreferences}
             onTestAudio={handleTestAudio}
             onStopAudio={handleStopAudio}
@@ -686,6 +779,16 @@ export default function App() {
             onBack={handleAlbumBack}
             onLock={handleLockAdultArea}
           />
+        ) : view.kind === 'special-25' ? (
+          <Special25AudioScope>
+            <Special25Panel
+              store={albumStore}
+              cameraEnabled={state.config.parental.cameraEnabled}
+              adultPreview={view.preview}
+              onBack={handleSpecialBack}
+              onLockAdult={handleLockAdultArea}
+            />
+          </Special25AudioScope>
         ) : mission && (view.kind === 'mission' || view.kind === 'preview') ? (
           <MissionAudioScope day={view.day}>
             <MissionPanel
@@ -695,6 +798,7 @@ export default function App() {
               config={state.config}
               demoMode={usingDemoProgress}
               cameraEnabled={state.config.parental.cameraEnabled}
+              audioPreferences={audioPreferences}
               developmentBuild={DEVELOPMENT_BUILD}
               backLabel={
                 view.kind === 'preview'
@@ -710,33 +814,50 @@ export default function App() {
                 }
 
                 if (updateProgress(next)) {
-                  audioManager.playEffect('effect.success')
+                  playMissionComplete(view.day)
                 }
               }}
               onRevealHint={(kind: HintKind) => {
-                updateProgress(revealHint(activeProgress, view.day, kind))
+                if (updateProgress(revealHint(activeProgress, view.day, kind))) {
+                  playMissionHint(view.day)
+                }
               }}
               onConfirmGift={() => {
+                const alreadyFound = Boolean(
+                  activeProgress.days[view.day]?.giftFoundAt,
+                )
                 const saved = handleConfirmGift()
 
-                if (saved) {
-                  audioManager.playEffect('effect.celebration')
+                if (saved && !alreadyFound) {
+                  playGiftConfirmed(
+                    view.day,
+                    countStars(activeProgress) + 1,
+                    TOTAL_MISSIONS,
+                  )
                 }
 
                 return saved
               }}
               onRewardReturn={handleRewardReturn}
               onSaveRecording={handleSaveRecording}
+              getVoiceBusyMs={() => audioManager.voiceBusyMs()}
             />
           </MissionAudioScope>
         ) : (
           <>
+            {!usingDemoProgress ? (
+              <WelcomeNarration
+                played={welcomePlayed}
+                onPlay={handlePlayWelcome}
+              />
+            ) : null}
             <CalendarGrid
               progress={activeProgress}
               config={state.config}
               access={access}
               now={now}
               onOpenDay={handleOpenDay}
+              onOpenSpecial={handleOpenSpecial}
             />
             <StarTree
               progress={activeProgress}

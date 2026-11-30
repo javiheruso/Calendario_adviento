@@ -14,7 +14,7 @@ import {
 test('day 13 runs two rounds of thirty seconds', () => {
   assert.equal(NO_LAUGH_ROUNDS, 2)
   assert.equal(NO_LAUGH_ROUND_SECONDS, 30)
-  assert.equal(currentNoLaughRound(createNoLaughState()).title, 'Ronda 1: Leyre aguanta')
+  assert.match(currentNoLaughRound(createNoLaughState()).title, /^Ronda 1: .+ aguanta$/)
 })
 
 test('a round can only finish after it starts', () => {

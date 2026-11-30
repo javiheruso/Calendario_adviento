@@ -1,5 +1,21 @@
-import { useEffect, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+} from 'react'
+import type { AlbumMediaMetadata } from '../../domain/album'
+import {
+  pauseMusic,
+  playDanceMusic,
+  playMissionSlot,
+  resumeMusic,
+  stopMusic,
+} from '../../audio/audioPackBridge'
 import { getAsset, type AssetId } from '../../domain/assets'
+import { cameraConstraints } from '../../domain/camera'
 import {
   DANCE_CUES,
   DANCE_MUSIC_END_SECONDS,
@@ -11,8 +27,15 @@ import {
   restartDance,
   startDance,
   type DanceMove,
+  type DancePhase,
 } from '../../domain/games/dance'
+import {
+  recorderExtension,
+  resolveRecordingCapability,
+  selectRecorderMimeType,
+} from '../../domain/games/karaokeRecording'
 import { AssetGlyph } from '../AssetGlyph'
+import { albumErrorMessage } from '../albumMessages'
 import { CountdownAnnouncer } from '../CountdownAnnouncer'
 import type { MissionGameProps } from './types'
 
@@ -30,22 +53,160 @@ const TICK_SECONDS = 0.2
 const TICK_MS = TICK_SECONDS * 1000
 const DANCE_ANNOUNCEMENT_MILESTONES = [30, 10] as const
 
+type CameraState = 'idle' | 'preparing' | 'ready' | 'error'
+type RecorderState = 'idle' | 'recording' | 'ready' | 'error'
+type SaveState = 'idle' | 'saving' | 'saved' | 'error'
+
+function stopTracks(stream: MediaStream | null): void {
+  if (!stream) {
+    return
+  }
+
+  for (const track of stream.getTracks()) {
+    track.stop()
+  }
+}
+
+function isPermissionDenied(error: unknown): boolean {
+  return (
+    error instanceof DOMException &&
+    (error.name === 'NotAllowedError' || error.name === 'SecurityError')
+  )
+}
+
+function mediaRecorderSupports(mimeType: string): boolean {
+  return (
+    typeof MediaRecorder !== 'undefined' &&
+    typeof MediaRecorder.isTypeSupported === 'function' &&
+    MediaRecorder.isTypeSupported(mimeType)
+  )
+}
+
 function nextCueAfter(musicSeconds: number) {
   return DANCE_CUES.find((cue) => cue.atSeconds > musicSeconds) ?? null
 }
 
 /**
- * Day 1: follow the approved one-minute choreography with a countdown, the
- * statue pause and a celebratory ending. Cues are visual and silent, so no
- * camera, microphone or final audio is needed. The child may restart or repeat
- * the dance at any time.
+ * Day 1: follow the approved one-minute choreography with the definitive
+ * countdown locution, the statue pause and a celebratory ending.
+ *
+ * Music starts only after the visual countdown, the statue cue silences the
+ * track without losing its position, and recording stays optional. The child
+ * can restart or repeat the dance at any time and the mission never depends on
+ * camera, microphone or audio succeeding.
  */
-export function DanceGame({ onComplete }: MissionGameProps) {
+export function DanceGame({
+  mission,
+  cameraEnabled = true,
+  onComplete,
+  onSaveRecording,
+}: MissionGameProps) {
   const [state, setState] = useState(createDanceState)
+  const [wantRecording, setWantRecording] = useState(false)
+  const [previewStream, setPreviewStream] = useState<MediaStream | null>(null)
+  const [cameraState, setCameraState] = useState<CameraState>('idle')
+  const [cameraNotice, setCameraNotice] = useState<string | null>(null)
+  const [recorderState, setRecorderState] = useState<RecorderState>('idle')
+  const [recordingNotice, setRecordingNotice] = useState<string | null>(null)
+  const [recordingUrl, setRecordingUrl] = useState<string | null>(null)
+  const [recordingBlob, setRecordingBlob] = useState<Blob | null>(null)
+  const [recordingType, setRecordingType] = useState<string | null>(null)
+  const [saveState, setSaveState] = useState<SaveState>('idle')
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [savedMedia, setSavedMedia] = useState<AlbumMediaMetadata | null>(null)
+
   const snapshot = danceSnapshot(state)
   const complete = isDanceComplete(state)
   const activeCue = snapshot.activeCue
   const nextCue = nextCueAfter(snapshot.musicSeconds)
+
+  const mountedRef = useRef(true)
+  const cameraRequestRef = useRef(0)
+  const recordingSessionRef = useRef(0)
+  const streamRef = useRef<MediaStream | null>(null)
+  const previewVideoRef = useRef<HTMLVideoElement | null>(null)
+  const recorderRef = useRef<MediaRecorder | null>(null)
+  const recordingUrlRef = useRef<string | null>(null)
+  const stateRef = useRef(state)
+  const completeRef = useRef(complete)
+  const cameraEnabledRef = useRef(cameraEnabled)
+  const wantRecordingRef = useRef(wantRecording)
+  // Tracks the last committed phase so the countdown locution and the music
+  // start/stop exactly once per transition, including restart and repeat.
+  const previousPhaseRef = useRef<DancePhase>('ready')
+
+  const capability = resolveRecordingCapability(
+    typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia),
+    typeof MediaRecorder !== 'undefined',
+  )
+  const downloadExtension = recorderExtension(recordingType)
+  const danceActive = state.started && !complete
+  const recordingControlsLocked = danceActive || recorderState === 'recording'
+
+  useLayoutEffect(() => {
+    stateRef.current = state
+    completeRef.current = complete
+    cameraEnabledRef.current = cameraEnabled
+    wantRecordingRef.current = wantRecording
+  }, [state, complete, cameraEnabled, wantRecording])
+
+  // Each approved choreography step has a reviewed `ordenNN` locution. The
+  // visual cue and the voice are index-aligned by the review document.
+  useEffect(() => {
+    if (!activeCue) {
+      return
+    }
+
+    const index = DANCE_CUES.findIndex((cue) => cue.id === activeCue.id)
+
+    if (index >= 0) {
+      playMissionSlot(mission.day, 'order', index)
+    }
+  }, [activeCue, mission.day])
+
+  /**
+   * Plays the definitive countdown locution as soon as the countdown starts and
+   * starts the music only once the countdown has ended. The 5.84 s locution runs
+   * slightly into the ducked music; it is never truncated.
+   */
+  useEffect(() => {
+    const phase = snapshot.phase
+    const previous = previousPhaseRef.current
+    previousPhaseRef.current = phase
+
+    if (phase === previous) {
+      return
+    }
+
+    if (phase === 'countdown') {
+      stopMusic()
+      playMissionSlot(mission.day, 'timer', 0)
+      return
+    }
+
+    if (phase === 'dancing') {
+      playDanceMusic()
+      return
+    }
+
+    if (phase === 'celebrating' || phase === 'complete') {
+      stopMusic()
+    }
+  }, [snapshot.phase, mission.day])
+
+  // The approved statue cue owns the 32→36 musical pause. The channel is gated
+  // rather than stopped, so the track keeps its position for the later cues.
+  useEffect(() => {
+    if (!state.started || complete) {
+      return
+    }
+
+    if (snapshot.statue) {
+      pauseMusic()
+    } else {
+      resumeMusic()
+    }
+  }, [state.started, complete, snapshot.statue])
 
   useEffect(() => {
     if (!state.started || complete) {
@@ -59,13 +220,383 @@ export function DanceGame({ onComplete }: MissionGameProps) {
     return () => window.clearInterval(timer)
   }, [state.started, complete])
 
+  useEffect(() => {
+    const video = previewVideoRef.current
+
+    if (!video) {
+      return
+    }
+
+    video.srcObject = previewStream
+
+    return () => {
+      video.srcObject = null
+    }
+  }, [previewStream])
+
+  const stopActiveRecorder = useCallback(() => {
+    const recorder = recorderRef.current
+    recorderRef.current = null
+
+    if (recorder && recorder.state !== 'inactive') {
+      try {
+        recorder.stop()
+      } catch {
+        // Leaving the mission or resetting: the track cleanup below is enough.
+      }
+    }
+  }, [])
+
+  const releasePreview = useCallback(() => {
+    cameraRequestRef.current += 1
+    stopTracks(streamRef.current)
+    streamRef.current = null
+    setPreviewStream(null)
+  }, [])
+
+  const clearRecordingResult = useCallback(() => {
+    recordingSessionRef.current += 1
+
+    if (recordingUrlRef.current) {
+      URL.revokeObjectURL(recordingUrlRef.current)
+      recordingUrlRef.current = null
+    }
+
+    setRecordingUrl(null)
+    setRecordingBlob(null)
+    setRecordingType(null)
+    setRecordingNotice(null)
+    setRecorderState('idle')
+    setSaveState('idle')
+    setSaveError(null)
+    setSavedMedia(null)
+  }, [])
+
+  // Stop camera, microphone, recorder and music when the mission view unmounts.
+  useEffect(() => {
+    mountedRef.current = true
+
+    return () => {
+      mountedRef.current = false
+      cameraRequestRef.current += 1
+      recordingSessionRef.current += 1
+      stopActiveRecorder()
+      stopTracks(streamRef.current)
+      streamRef.current = null
+
+      if (recordingUrlRef.current) {
+        URL.revokeObjectURL(recordingUrlRef.current)
+        recordingUrlRef.current = null
+      }
+
+      stopMusic()
+    }
+  }, [stopActiveRecorder])
+
+  // The dance end closes the recorder and releases the camera even before the
+  // child taps "Continuar". A failed close never blocks mission completion.
+  useEffect(() => {
+    if (!complete) {
+      return
+    }
+
+    cameraRequestRef.current += 1
+    stopActiveRecorder()
+    stopTracks(streamRef.current)
+    streamRef.current = null
+  }, [complete, stopActiveRecorder])
+
+  async function prepareCamera() {
+    if (!cameraEnabledRef.current) {
+      return
+    }
+
+    const hasUserMedia =
+      typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia)
+
+    if (!hasUserMedia || typeof MediaRecorder === 'undefined') {
+      setCameraState('error')
+      setCameraNotice(
+        'Este navegador no ofrece cámara y grabación. Puedes bailar y completar la misión sin grabar.',
+      )
+      return
+    }
+
+    releasePreview()
+    const requestId = cameraRequestRef.current
+
+    setCameraNotice(null)
+    setCameraState('preparing')
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia(
+        cameraConstraints('user', true),
+      )
+
+      if (
+        !mountedRef.current ||
+        !cameraEnabledRef.current ||
+        completeRef.current ||
+        requestId !== cameraRequestRef.current
+      ) {
+        stopTracks(stream)
+        return
+      }
+
+      streamRef.current = stream
+      setPreviewStream(stream)
+      setCameraState('ready')
+
+      if (stateRef.current.started && wantRecordingRef.current && !recorderRef.current) {
+        void startRecording()
+      }
+    } catch (error) {
+      if (
+        !mountedRef.current ||
+        !cameraEnabledRef.current ||
+        completeRef.current ||
+        requestId !== cameraRequestRef.current
+      ) {
+        return
+      }
+
+      if (isPermissionDenied(error)) {
+        setCameraState('error')
+        setCameraNotice(
+          'No hay permiso para usar la cámara o el micrófono. Puedes bailar y completar la misión sin grabar.',
+        )
+        return
+      }
+
+      // A missing or busy microphone should not also cost the image.
+      try {
+        const videoOnly = await navigator.mediaDevices.getUserMedia(
+          cameraConstraints('user', false),
+        )
+
+        if (
+          !mountedRef.current ||
+          !cameraEnabledRef.current ||
+          completeRef.current ||
+          requestId !== cameraRequestRef.current
+        ) {
+          stopTracks(videoOnly)
+          return
+        }
+
+        streamRef.current = videoOnly
+        setPreviewStream(videoOnly)
+        setCameraState('ready')
+        setCameraNotice(
+          'No se pudo abrir el micrófono: la grabación tendrá imagen sin sonido. La misión sigue igual.',
+        )
+
+        if (stateRef.current.started && wantRecordingRef.current && !recorderRef.current) {
+          void startRecording()
+        }
+      } catch {
+        if (
+          !mountedRef.current ||
+          !cameraEnabledRef.current ||
+          completeRef.current ||
+          requestId !== cameraRequestRef.current
+        ) {
+          return
+        }
+
+        setCameraState('error')
+        setCameraNotice(
+          'No se pudo abrir la cámara. Puedes bailar y completar la misión sin grabar.',
+        )
+      }
+    }
+  }
+
+  async function startRecording() {
+    const media = streamRef.current
+
+    if (!media) {
+      setRecorderState('error')
+      setRecordingNotice(
+        'No hay cámara preparada, así que el baile empieza sin grabar. La misión sigue disponible.',
+      )
+      return
+    }
+
+    const mimeType = selectRecorderMimeType(mediaRecorderSupports)
+
+    try {
+      const recorder = mimeType
+        ? new MediaRecorder(media, { mimeType })
+        : new MediaRecorder(media)
+      const sessionId = recordingSessionRef.current + 1
+      recordingSessionRef.current = sessionId
+      const chunks: Blob[] = []
+
+      recorder.ondataavailable = (event: BlobEvent) => {
+        if (sessionId === recordingSessionRef.current && event.data.size > 0) {
+          chunks.push(event.data)
+        }
+      }
+
+      recorder.onerror = () => {
+        if (sessionId !== recordingSessionRef.current || !mountedRef.current) {
+          return
+        }
+
+        recordingSessionRef.current += 1
+        stopActiveRecorder()
+        setRecorderState('error')
+        setRecordingNotice(
+          'La grabación se ha detenido por un error. Puedes seguir bailando y completar la misión sin grabar.',
+        )
+      }
+
+      recorder.onstop = () => {
+        if (sessionId !== recordingSessionRef.current || !mountedRef.current) {
+          return
+        }
+
+        const type = recorder.mimeType || mimeType || ''
+        const blob = new Blob(chunks, type ? { type } : undefined)
+
+        if (blob.size === 0) {
+          setRecorderState('error')
+          setRecordingNotice(
+            'La grabación terminó sin datos. No se ha creado ningún vídeo; la misión sigue completada.',
+          )
+          return
+        }
+
+        const url = URL.createObjectURL(blob)
+
+        if (recordingUrlRef.current) {
+          URL.revokeObjectURL(recordingUrlRef.current)
+        }
+
+        recordingUrlRef.current = url
+        setRecordingUrl(url)
+        setRecordingBlob(blob)
+        setRecordingType(type || null)
+        setRecorderState('ready')
+        setRecordingNotice(null)
+      }
+
+      recorder.start()
+      recorderRef.current = recorder
+      setRecorderState('recording')
+      setRecordingNotice(null)
+    } catch {
+      setRecorderState('error')
+      setRecordingNotice(
+        'Este navegador no ha podido iniciar la grabación. Puedes bailar y completar la misión sin grabar.',
+      )
+    }
+  }
+
+  function beginDance() {
+    if (cameraEnabled && wantRecording && streamRef.current && !recorderRef.current) {
+      void startRecording()
+    }
+
+    // Keep the refs honest before the commit: a pending getUserMedia may resolve
+    // before React runs the layout effect and must still see the started run.
+    stateRef.current = startDance(stateRef.current)
+    setState((current) => startDance(current))
+  }
+
+  function restart() {
+    recordingSessionRef.current += 1
+    stopActiveRecorder()
+    clearRecordingResult()
+    releasePreview()
+    setCameraState('idle')
+    setCameraNotice(null)
+
+    const next = restartDance()
+    stateRef.current = next
+    completeRef.current = false
+    setState(next)
+
+    if (cameraEnabled && wantRecording) {
+      void prepareCamera()
+    }
+  }
+
+  function handleRecordingToggle(event: ChangeEvent<HTMLInputElement>) {
+    const enabled = event.target.checked
+
+    if (!cameraEnabled || recordingControlsLocked) {
+      return
+    }
+
+    setWantRecording(enabled)
+
+    if (enabled) {
+      clearRecordingResult()
+      void prepareCamera()
+      return
+    }
+
+    recordingSessionRef.current += 1
+    stopActiveRecorder()
+    releasePreview()
+    setCameraState('idle')
+    setCameraNotice(null)
+  }
+
+  async function handleSaveRecording() {
+    if (!recordingBlob || saveState === 'saving' || savedMedia) {
+      return
+    }
+
+    if (!onSaveRecording) {
+      setSaveState('error')
+      setSaveError('El álbum privado no está disponible en esta vista.')
+      return
+    }
+
+    const extension = recorderExtension(recordingType)
+    const sessionId = recordingSessionRef.current
+    setSaveState('saving')
+    setSaveError(null)
+
+    try {
+      const result = await onSaveRecording({
+        day: mission.day,
+        blob: recordingBlob,
+        mimeType: recordingType ?? recordingBlob.type ?? '',
+        fileName: `grabacion-dia-${String(mission.day).padStart(2, '0')}.${extension}`,
+      })
+
+      if (!mountedRef.current || sessionId !== recordingSessionRef.current) {
+        return
+      }
+
+      if (result.ok) {
+        setSavedMedia(result.media)
+        setSaveState('saved')
+      } else {
+        setSaveState('error')
+        setSaveError(albumErrorMessage(result.error))
+      }
+    } catch (error) {
+      if (!mountedRef.current || sessionId !== recordingSessionRef.current) {
+        return
+      }
+
+      setSaveState('error')
+      setSaveError(albumErrorMessage(error))
+    }
+  }
+
   return (
     <div className="game game--dance">
       <p className="game__lead">
-        Trasto ha preparado un baile de un minuto. Primero hay una cuenta atrás y
+        Trasto ha preparado un baile de un minuto. Primero suena la cuenta atrás y
         después cada paso aparece en pantalla. En ¡Estatua! hay una pausa musical
-        para quedarse quieta. No hace falta cámara ni micrófono: solo bailar y
-        divertirse.
+        para quedarse quieta. Grabar es opcional: solo se piden cámara y micrófono
+        si lo eliges, y el baile funciona igual sin ellos.
       </p>
 
       <progress
@@ -86,9 +617,13 @@ export function DanceGame({ onComplete }: MissionGameProps) {
           ? 'Todo listo para bailar'
           : snapshot.phase === 'countdown'
             ? 'Cuenta atrás'
-            : snapshot.phase === 'complete'
-              ? '¡Baile terminado!'
-              : `Música: ${Math.floor(snapshot.musicSeconds)} s de ${DANCE_MUSIC_END_SECONDS} s`}
+            : snapshot.phase === 'celebrating'
+              ? '¡Celebración final!'
+              : snapshot.phase === 'complete'
+                ? '¡Baile terminado!'
+                : snapshot.statue
+                  ? '¡Estatua! Pausa musical'
+                  : `Música: ${Math.floor(snapshot.musicSeconds)} s de ${DANCE_MUSIC_END_SECONDS} s`}
       </p>
 
       {snapshot.phase === 'ready' ? (
@@ -97,8 +632,8 @@ export function DanceGame({ onComplete }: MissionGameProps) {
             <AssetGlyph asset={getAsset('game.dance.celebrate')} label={false} />
           </p>
           <p className="dance-stage__note">
-            Cuando pulses empezar, cuenta 3, 2, 1 y sigue los pasos. Puedes repetir
-            el baile las veces que quieras.
+            Cuando pulses empezar, suena la cuenta atrás y después sigue los pasos.
+            Puedes repetir el baile las veces que quieras.
           </p>
         </section>
       ) : null}
@@ -161,12 +696,100 @@ export function DanceGame({ onComplete }: MissionGameProps) {
         </p>
       ) : null}
 
+      {!complete && !cameraEnabled ? (
+        <div className="notice notice--info" role="status">
+          <p>
+            <strong>La cámara y la grabación opcional están desactivadas en el panel
+            familiar.</strong> Puedes bailar y completar la misión con normalidad; no se
+            pedirá ningún permiso.
+          </p>
+        </div>
+      ) : null}
+
+      {!complete && cameraEnabled ? (
+        <section className="dance-recording" aria-labelledby="dance-recording-title">
+          <h3 id="dance-recording-title">Grabación opcional</h3>
+
+          {capability !== 'ready' ? (
+            <div className="notice notice--warning" role="status">
+              <p>
+                {capability === 'no-user-media'
+                  ? 'Este navegador no ofrece acceso a la cámara. Puedes bailar y completar la misión sin grabar.'
+                  : 'Este navegador no puede grabar vídeo. Puedes bailar y completar la misión sin grabar.'}
+              </p>
+            </div>
+          ) : (
+            <>
+              <label className="dance-recording__toggle">
+                <input
+                  type="checkbox"
+                  checked={wantRecording}
+                  disabled={recordingControlsLocked}
+                  onChange={handleRecordingToggle}
+                />
+                <span>Quiero grabar un recuerdo (opcional)</span>
+              </label>
+
+              <p className="dance-recording__note" role="status">
+                {cameraState === 'idle'
+                  ? 'Marca la casilla si quieres grabar. Se usará la cámara frontal.'
+                  : cameraState === 'preparing'
+                    ? 'Pidiendo permiso para cámara y micrófono…'
+                    : cameraState === 'ready'
+                      ? 'Cámara y micrófono listos. Vista previa en directo.'
+                      : 'La grabación no está disponible, pero el baile se puede completar.'}
+              </p>
+
+              {cameraNotice ? (
+                <div className="notice notice--warning" role="status">
+                  <p>{cameraNotice}</p>
+                </div>
+              ) : null}
+
+              {previewStream ? (
+                <div className="dance-camera">
+                  <video
+                    ref={previewVideoRef}
+                    className="dance-camera__video"
+                    autoPlay
+                    muted
+                    playsInline
+                    aria-label="Vista previa de la cámara"
+                  />
+                  <p className="dance-recording__note">
+                    Solo se graban la cámara y el micrófono. La interfaz del baile no
+                    aparece en el vídeo.
+                  </p>
+                </div>
+              ) : null}
+
+              <p className="dance-recording__note">
+                Si grabas, al terminar podrás guardar el vídeo en el álbum privado o
+                descargarlo. Nada se sube a ningún servidor.
+              </p>
+            </>
+          )}
+        </section>
+      ) : null}
+
+      {!complete && recorderState === 'recording' ? (
+        <p className="dance-recording__status" role="status">
+          Grabando… el baile continúa aunque la grabación falle.
+        </p>
+      ) : null}
+
+      {recordingNotice ? (
+        <div className="notice notice--warning" role="status">
+          <p>{recordingNotice}</p>
+        </div>
+      ) : null}
+
       <div className="game__actions">
         {snapshot.phase === 'ready' ? (
           <button
             type="button"
             className="button button--primary"
-            onClick={() => setState((current) => startDance(current))}
+            onClick={beginDance}
           >
             Empezar el baile
           </button>
@@ -176,7 +799,7 @@ export function DanceGame({ onComplete }: MissionGameProps) {
           <button
             type="button"
             className="button button--secondary"
-            onClick={() => setState(restartDance())}
+            onClick={restart}
           >
             Reiniciar baile
           </button>
@@ -186,7 +809,7 @@ export function DanceGame({ onComplete }: MissionGameProps) {
           <button
             type="button"
             className="button button--secondary"
-            onClick={() => setState(restartDance())}
+            onClick={restart}
           >
             Repetir baile
           </button>
@@ -194,21 +817,96 @@ export function DanceGame({ onComplete }: MissionGameProps) {
       </div>
 
       {complete ? (
-        <div className="game__complete" role="status">
-          <p>
-            <strong>¡Coreografía completada!</strong> Has seguido los doce pasos,
-            aguantado la estatua y terminado con la pose de duende.
-          </p>
-          <p className="dance-stage__note">
-            Duración total: {DANCE_TOTAL_SECONDS} s, incluida la cuenta atrás y la
-            celebración. No se ha grabado nada: la cámara y el micrófono no se usan
-            en esta versión.
-          </p>
-          <button type="button" className="button button--primary" onClick={onComplete}>
-            Continuar
-          </button>
-        </div>
+        <>
+          <div className="game__complete" role="status">
+            <p>
+              <strong>¡Coreografía completada!</strong> Has seguido los doce pasos,
+              aguantado la estatua y terminado con la pose de duende.
+            </p>
+            <p className="dance-stage__note">
+              Duración total: {DANCE_TOTAL_SECONDS} s, incluida la cuenta atrás y la
+              celebración.
+            </p>
+            <button type="button" className="button button--primary" onClick={onComplete}>
+              Continuar
+            </button>
+          </div>
+
+          {recordingUrl ? (
+            <section
+              className="dance-recording-result"
+              aria-labelledby="dance-recording-result-title"
+            >
+              <h3 id="dance-recording-result-title">Vista previa de la grabación</h3>
+              <video
+                className="dance-recording-result__video"
+                src={recordingUrl}
+                controls
+                playsInline
+                aria-label="Vista previa de la grabación del baile"
+              />
+              <a
+                className="button button--secondary dance-download"
+                href={recordingUrl}
+                download={`baile-del-duende.${downloadExtension}`}
+              >
+                Descargar vídeo
+              </a>
+
+              <div className="dance-album-save">
+                {savedMedia ? (
+                  <p className="dance-album-save__success" role="status">
+                    <strong>Guardado en el álbum privado.</strong> Archivo:{' '}
+                    {savedMedia.fileName}. Solo los adultos pueden abrirlo desde el panel
+                    familiar. Recuerda exportar una copia de vez en cuando.
+                  </p>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="button button--primary"
+                      disabled={saveState === 'saving'}
+                      onClick={() => void handleSaveRecording()}
+                    >
+                      {saveState === 'saving'
+                        ? 'Guardando en el álbum…'
+                        : 'Guardar en el álbum privado'}
+                    </button>
+                    {saveError ? (
+                      <p className="notice notice--warning" role="alert">
+                        {saveError}
+                      </p>
+                    ) : null}
+                    <p className="dance-recording__note">
+                      El vídeo no está guardado hasta que el navegador confirma la
+                      escritura. Si falla, puedes descargarlo o intentarlo de nuevo.
+                    </p>
+                  </>
+                )}
+              </div>
+              <p className="dance-recording__note">
+                El vídeo sigue siendo temporal hasta que lo guardes en el álbum o lo
+                descargues. Nada se sube a ningún servidor.
+              </p>
+            </section>
+          ) : null}
+
+          {!recordingUrl && !recordingNotice ? (
+            <p className="dance-recording__note">
+              {wantRecording
+                ? (cameraNotice ??
+                  'No se ha creado ningún vídeo. La misión está completada igualmente.')
+                : 'No has grabado nada. La misión está completada igualmente.'}
+            </p>
+          ) : null}
+        </>
       ) : null}
+
+      <p className="game__hint">
+        {cameraEnabled
+          ? 'Para adultos: la cámara y el micrófono solo se piden si se marca la grabación opcional. Guardar en el álbum es una acción explícita y solo se confirma cuando el navegador termina de escribir. Al salir de la misión se liberan la cámara y el micrófono. No se sube nada a ningún servidor.'
+          : 'Para adultos: la cámara y la grabación opcional están desactivadas en el panel familiar. El baile y la misión funcionan sin pedir permisos. No se sube nada a ningún servidor.'}
+      </p>
     </div>
   )
 }

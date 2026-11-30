@@ -9,15 +9,24 @@ import {
 import type { AlbumMediaMetadata } from '../../domain/album'
 import { getAsset, type AssetId } from '../../domain/assets'
 import {
-  KARAOKE_SONG_SECONDS,
+  DEFAULT_AUDIO_PREFERENCES,
+  resolveAudioMix,
+} from '../../domain/audioPreferences'
+import {
+  KARAOKE_COUNTDOWN_SECONDS,
   KARAOKE_STYLES,
   advanceKaraoke,
   createKaraokeState,
   isKaraokeComplete,
   karaokeCountdownValue,
   karaokeSnapshot,
+  karaokeSongSeconds,
+  karaokeStateAtSongSeconds,
+  karaokeStyleVoice,
+  karaokeTimingSongSeconds,
   resetKaraoke,
   startKaraoke,
+  type KaraokeTiming,
   type KaraokeState,
   type KaraokeStyleId,
 } from '../../domain/games/karaoke'
@@ -28,6 +37,8 @@ import {
   selectRecorderMimeType,
   type CameraFacing,
 } from '../../domain/games/karaokeRecording'
+import { createIndexedDbKaraokeInstrumentalStore } from '../../storage/karaokeInstrumental'
+import { loadKaraokeTiming } from '../../storage/karaokeTiming'
 import { albumErrorMessage } from '../albumMessages'
 import { AssetGlyph } from '../AssetGlyph'
 import { CountdownAnnouncer } from '../CountdownAnnouncer'
@@ -48,6 +59,12 @@ const KARAOKE_ANNOUNCEMENT_MILESTONES = [30, 10] as const
 
 type CameraState = 'idle' | 'preparing' | 'ready' | 'error'
 type RecorderState = 'idle' | 'recording' | 'ready' | 'error'
+type InstrumentalState = 'loading' | 'ready' | 'missing' | 'error'
+
+interface LoadedInstrumental {
+  readonly fileName: string
+  readonly url: string
+}
 
 function stopTracks(stream: MediaStream | null): void {
   if (!stream) {
@@ -96,10 +113,16 @@ function mediaRecorderSupports(mimeType: string): boolean {
 export function KaraokeGame({
   mission,
   cameraEnabled = true,
+  audioPreferences = DEFAULT_AUDIO_PREFERENCES,
   onComplete,
   onSaveRecording,
 }: MissionGameProps) {
+  const [timing] = useState<KaraokeTiming>(loadKaraokeTiming)
   const [state, setState] = useState<KaraokeState>(createKaraokeState)
+  const [instrumental, setInstrumental] = useState<LoadedInstrumental | null>(null)
+  const [instrumentalState, setInstrumentalState] =
+    useState<InstrumentalState>('loading')
+  const [playbackNotice, setPlaybackNotice] = useState<string | null>(null)
   const [wantRecording, setWantRecording] = useState(false)
   const [facing, setFacing] = useState<CameraFacing>('user')
   const [previewStream, setPreviewStream] = useState<MediaStream | null>(null)
@@ -122,9 +145,14 @@ export function KaraokeGame({
   const recordingSessionRef = useRef(0)
   const audioContextRef = useRef<AudioContext | null>(null)
   const recordingUrlRef = useRef<string | null>(null)
+  const instrumentalAudioRef = useRef<HTMLAudioElement | null>(null)
+  const instrumentalUrlRef = useRef<string | null>(null)
+  const instrumentalStartedRef = useRef(false)
+  const stateRef = useRef(state)
 
-  const snapshot = karaokeSnapshot(state)
-  const complete = isKaraokeComplete(state)
+  const songLength = karaokeTimingSongSeconds(timing)
+  const snapshot = karaokeSnapshot(state, timing)
+  const complete = isKaraokeComplete(state, timing)
   // Refs keep the async getUserMedia continuation honest even before React
   // commits the effect that releases the preview at the end of the song. A
   // layout effect updates them synchronously with the commit, before a pending
@@ -132,6 +160,17 @@ export function KaraokeGame({
   const completeRef = useRef(complete)
   const cameraEnabledRef = useRef(cameraEnabled)
   const sessionActive = state.started && !complete
+  // The six definitive style locutions are still unauthorized, so the ducking
+  // seam is wired but dormant: music only drops when an authorized voice is
+  // actually active, never merely because a style block changed.
+  const activeStyleVoice = snapshot.style
+    ? karaokeStyleVoice(snapshot.style.id)
+    : undefined
+  const interventionActive =
+    activeStyleVoice !== undefined && activeStyleVoice.authorized
+  const instrumentalGain = resolveAudioMix(audioPreferences, {
+    voiceActive: interventionActive,
+  }).music
   const controlsLocked = sessionActive
   const capability = resolveRecordingCapability(
     typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia),
@@ -163,7 +202,8 @@ export function KaraokeGame({
   useLayoutEffect(() => {
     completeRef.current = complete
     cameraEnabledRef.current = cameraEnabled
-  }, [complete, cameraEnabled])
+    stateRef.current = state
+  }, [complete, cameraEnabled, state])
 
   const clearRecordingResult = useCallback(() => {
     if (recordingUrlRef.current) {
@@ -215,20 +255,149 @@ export function KaraokeGame({
         URL.revokeObjectURL(recordingUrlRef.current)
         recordingUrlRef.current = null
       }
+
+      const audio = instrumentalAudioRef.current
+      if (audio) {
+        audio.pause()
+      }
+      instrumentalAudioRef.current = null
+
+      if (instrumentalUrlRef.current) {
+        URL.revokeObjectURL(instrumentalUrlRef.current)
+        instrumentalUrlRef.current = null
+      }
     }
   }, [])
 
+  // Load the adult-provided instrumental from IndexedDB. It stays a local blob
+  // URL: no upload, no `public/` asset and no server request.
+  useEffect(() => {
+    const store = createIndexedDbKaraokeInstrumentalStore()
+    let cancelled = false
+    let createdUrl: string | null = null
+
+    store
+      .get()
+      .then((record) => {
+        if (cancelled) {
+          return
+        }
+
+        if (!record) {
+          setInstrumentalState('missing')
+          return
+        }
+
+        createdUrl = URL.createObjectURL(record.blob)
+        instrumentalUrlRef.current = createdUrl
+        setInstrumental({ fileName: record.metadata.fileName, url: createdUrl })
+        setInstrumentalState('ready')
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setInstrumentalState('error')
+        }
+      })
+
+    return () => {
+      cancelled = true
+
+      if (createdUrl && createdUrl === instrumentalUrlRef.current) {
+        URL.revokeObjectURL(createdUrl)
+        instrumentalUrlRef.current = null
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    const audio = instrumentalAudioRef.current
+
+    if (audio) {
+      audio.volume = Math.min(1, Math.max(0, instrumentalGain))
+    }
+  }, [instrumentalGain, instrumental])
+
+  // When the song starts and an instrumental exists, delay the actual audio
+  // until the countdown ends. If the base arrives late, join at the current
+  // lyric position instead of restarting the song.
+  useEffect(() => {
+    if (!state.started || complete || !instrumental) {
+      return
+    }
+
+    const audio = instrumentalAudioRef.current
+
+    if (!audio || instrumentalStartedRef.current) {
+      return
+    }
+
+    const current = stateRef.current
+    const delayMs = Math.max(
+      0,
+      (KARAOKE_COUNTDOWN_SECONDS - current.elapsedSeconds) * 1000,
+    )
+    const startAt = Math.max(
+      0,
+      Math.min(songLength, karaokeSongSeconds(current, timing)),
+    )
+    const timer = window.setTimeout(() => {
+      audio.currentTime = startAt
+      void audio
+        .play()
+        .then(() => {
+          instrumentalStartedRef.current = true
+
+          if (mountedRef.current) {
+            setPlaybackNotice(null)
+          }
+        })
+        .catch(() => {
+          instrumentalStartedRef.current = false
+
+          if (mountedRef.current) {
+            setPlaybackNotice(
+              'La base instrumental no se pudo reproducir. El karaoke sigue con la letra y el tiempo.',
+            )
+          }
+        })
+    }, delayMs)
+
+    return () => window.clearTimeout(timer)
+  }, [state.started, complete, instrumental, songLength, timing])
+
+  // The real audio position drives the lyric while it plays. Before the base
+  // starts, after a playback failure or when no instrumental exists, the same
+  // clamped clock keeps the mission playable.
   useEffect(() => {
     if (!state.started || complete) {
       return
     }
 
     const timer = window.setInterval(() => {
-      setState((current) => advanceKaraoke(current, TICK_SECONDS))
+      const audio = instrumentalAudioRef.current
+      const usingAudio =
+        Boolean(instrumentalStartedRef.current) &&
+        Boolean(audio) &&
+        audio !== null &&
+        !audio.paused &&
+        audio.currentTime > 0
+
+      if (usingAudio && audio) {
+        setState((current) => {
+          const next = karaokeStateAtSongSeconds(audio.currentTime, timing)
+
+          // Avoid a visible backward jump if the base starts a fraction after
+          // the fallback clock crossed the countdown boundary.
+          return next.elapsedSeconds >= current.elapsedSeconds ? next : current
+        })
+        return
+      }
+
+      setState((current) => advanceKaraoke(current, TICK_SECONDS, timing))
     }, TICK_MS)
 
     return () => window.clearInterval(timer)
-  }, [state.started, complete])
+  }, [state.started, complete, instrumental, timing])
 
   useEffect(() => {
     const video = previewVideoRef.current
@@ -249,6 +418,12 @@ export function KaraokeGame({
     if (!complete) {
       return
     }
+
+    const audio = instrumentalAudioRef.current
+    if (audio) {
+      audio.pause()
+    }
+    instrumentalStartedRef.current = false
 
     // Invalidate any getUserMedia call that is still pending: its tracks must
     // be stopped as soon as they arrive, not attached to a finished session.
@@ -560,6 +735,15 @@ export function KaraokeGame({
     recordingSessionRef.current += 1
     clearRecordingResult()
     stopPreview()
+
+    const audio = instrumentalAudioRef.current
+    if (audio) {
+      audio.pause()
+      audio.currentTime = 0
+    }
+    instrumentalStartedRef.current = false
+
+    setPlaybackNotice(null)
     setState(resetKaraoke())
     setRecorderState('idle')
     setCameraNotice(null)
@@ -618,9 +802,19 @@ export function KaraokeGame({
 
   return (
     <div className="game game--karaoke">
+      {instrumental ? (
+        <audio
+          ref={instrumentalAudioRef}
+          src={instrumental.url}
+          preload="auto"
+          className="visually-hidden"
+          aria-hidden="true"
+        />
+      ) : null}
+
       <p className="game__lead">
-        Karaoke de {KARAOKE_SONG_SECONDS} segundos con una letra provisional y seis estilos
-        de voz. Canta cada tramo como pida Trasto. La canción termina sola y completar la
+        Karaoke de {songLength} segundos con una letra provisional y seis estilos de
+        voz. Canta cada tramo como pida Trasto. La canción termina sola y completar la
         misión no tiene penalización.
       </p>
 
@@ -632,7 +826,7 @@ export function KaraokeGame({
       />
 
       <CountdownAnnouncer
-        seconds={Math.max(0, KARAOKE_SONG_SECONDS - snapshot.songSeconds)}
+        seconds={Math.max(0, songLength - snapshot.songSeconds)}
         label="Villancico"
         milestones={KARAOKE_ANNOUNCEMENT_MILESTONES}
       />
@@ -644,8 +838,28 @@ export function KaraokeGame({
             ? 'Cuenta atrás'
             : snapshot.phase === 'complete'
               ? '¡Villancico terminado!'
-              : `Cantando: ${Math.floor(snapshot.songSeconds)} s de ${KARAOKE_SONG_SECONDS} s`}
+              : `Cantando: ${Math.floor(snapshot.songSeconds)} s de ${songLength} s`}
       </p>
+
+      {instrumentalState === 'missing' ? (
+        <p className="notice notice--info" role="status">
+          No hay base instrumental guardada. Un adulto puede importarla en el panel
+          familiar; mientras tanto, el karaoke sigue con la letra y el tiempo.
+        </p>
+      ) : null}
+
+      {instrumentalState === 'error' ? (
+        <p className="notice notice--warning" role="status">
+          No se pudo leer la base instrumental guardada. El karaoke sigue con la letra
+          y el tiempo, sin bloquear la misión.
+        </p>
+      ) : null}
+
+      {playbackNotice ? (
+        <p className="notice notice--warning" role="status">
+          {playbackNotice}
+        </p>
+      ) : null}
 
       {snapshot.phase === 'ready' ? (
         <section className="karaoke-stage" aria-labelledby="karaoke-ready-title">
@@ -681,8 +895,9 @@ export function KaraokeGame({
             ))}
           </ol>
           <p className="karaoke-stage__note">
-            Letra provisional. La música y la letra definitivas llegarán con los recursos
-            finales; esta versión funciona sin audio obligatorio.
+            {instrumental
+              ? `Base instrumental local: ${instrumental.fileName}. La letra sigue siendo provisional.`
+              : 'Letra provisional. La música y la letra definitivas llegarán con los recursos finales; esta versión funciona sin audio obligatorio.'}
           </p>
         </section>
       ) : null}

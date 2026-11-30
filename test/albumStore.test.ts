@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import { strict as assert } from 'node:assert'
 import { AlbumValidationError, type AlbumMediaMetadata } from '../src/domain/album'
+import { SPECIAL_TRASTO_PHOTO_ID } from '../src/domain/special25'
 import {
   AlbumStorageError,
   createIndexedDbAlbumDatabase,
@@ -83,6 +84,56 @@ test('album store saves metadata and blob only after the database resolves', asy
     listed.map((entry) => entry.id),
     ['album-1'],
   )
+})
+
+test('the special Trasto photo uses one fixed day 25 id and can be replaced', async () => {
+  const database = new MemoryAlbumDatabase()
+  const store = createSequencedStore(database)
+
+  const first = await store.saveSpecialTrastoPhoto({
+    blob: new Blob(['first-trasto'], { type: 'image/jpeg' }),
+    mimeType: 'image/jpeg',
+    fileName: 'trasto.jpg',
+  })
+
+  assert.equal(first.id, SPECIAL_TRASTO_PHOTO_ID)
+  assert.equal(first.day, 25)
+  assert.equal(first.source, 'special')
+  assert.equal(first.kind, 'photo')
+
+  const loadedFirst = await store.getSpecialTrastoPhoto()
+  assert.equal(await loadedFirst?.blob.text(), 'first-trasto')
+
+  await store.saveSpecialTrastoPhoto({
+    blob: new Blob(['second-trasto'], { type: 'image/jpeg' }),
+    mimeType: 'image/jpeg',
+    fileName: 'trasto-nuevo.jpg',
+  })
+
+  assert.equal((await store.list()).length, 1)
+  const loadedSecond = await store.getSpecialTrastoPhoto()
+  assert.equal(await loadedSecond?.blob.text(), 'second-trasto')
+  assert.equal(loadedSecond?.metadata.fileName, 'trasto-nuevo.jpg')
+
+  await store.removeSpecialTrastoPhoto()
+  assert.equal(await store.getSpecialTrastoPhoto(), null)
+  assert.equal((await store.list()).length, 0)
+})
+
+test('the special Trasto photo refuses video files', async () => {
+  const database = new MemoryAlbumDatabase()
+  const store = createSequencedStore(database)
+
+  await assert.rejects(
+    store.saveSpecialTrastoPhoto({
+      blob: new Blob(['clip'], { type: 'video/webm' }),
+      mimeType: 'video/webm',
+      fileName: 'clip.webm',
+    }),
+    (error: unknown) =>
+      error instanceof AlbumValidationError && error.code === 'unsupported-type',
+  )
+  assert.equal(database.putCalls, 0)
 })
 
 test('album store rejects unsupported files before touching the database', async () => {
@@ -181,6 +232,27 @@ test('album export includes a README and one unique folder entry per memory', as
   assert.equal(new TextDecoder().decode(entries[2]?.data), 'png-bytes')
   assert.equal(new TextDecoder().decode(entries[3]?.data), 'video-bytes')
   assert.match(new TextDecoder().decode(entries[0]?.data), /Recuerdos incluidos: 3/)
+})
+
+test('album export includes the special Trasto photo under day 25', async () => {
+  const database = new MemoryAlbumDatabase()
+  const store = createSequencedStore(database)
+
+  await store.saveSpecialTrastoPhoto({
+    blob: new Blob(['trasto-bytes'], { type: 'image/jpeg' }),
+    mimeType: 'image/jpeg',
+    fileName: 'trasto.jpg',
+  })
+
+  const result = await store.exportAll()
+  const entries = await readZipEntries(result.blob)
+
+  assert.equal(result.entryCount, 1)
+  assert.deepEqual(
+    entries.map((entry) => entry.name),
+    ['LEEME.txt', 'dia-25/foto-01.jpg'],
+  )
+  assert.equal(new TextDecoder().decode(entries[1]?.data), 'trasto-bytes')
 })
 
 test('album export refuses an empty album and missing blobs', async () => {

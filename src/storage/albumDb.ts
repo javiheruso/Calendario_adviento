@@ -11,11 +11,11 @@
  * anything and never touches `localStorage`.
  */
 import {
+  isAlbumDay,
   sortAlbumMedia,
   type AlbumMediaMetadata,
   type AlbumMediaSource,
 } from '../domain/album'
-import { MISSION_DAYS } from '../domain/types'
 
 export const ALBUM_DB_NAME = 'los24regalos-album'
 export const ALBUM_DB_VERSION = 1
@@ -108,11 +108,12 @@ function normalizeMetadata(value: unknown): AlbumMediaMetadata | null {
   if (
     typeof value.id !== 'string' ||
     value.id.trim().length === 0 ||
-    typeof day !== 'number' ||
-    !Number.isInteger(day) ||
-    !MISSION_DAYS.includes(day as (typeof MISSION_DAYS)[number]) ||
+    !isAlbumDay(day) ||
     (kind !== 'photo' && kind !== 'video') ||
-    (source !== 'recording' && source !== 'import' && source !== 'capture') ||
+    (source !== 'recording' &&
+      source !== 'import' &&
+      source !== 'capture' &&
+      source !== 'special') ||
     typeof value.mimeType !== 'string' ||
     typeof value.fileName !== 'string' ||
     typeof value.byteSize !== 'number' ||

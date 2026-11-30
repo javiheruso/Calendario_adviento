@@ -1,5 +1,5 @@
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { defineConfig, type PluginOption } from 'vite'
 
 /**
  * Resolves Vite's `base` from `VITE_BASE_PATH`.
@@ -24,7 +24,11 @@ export function resolveBase(rawBase: string | undefined): string {
   return `/${trimmed.replace(/^\/+|\/+$/g, '')}/`
 }
 
-export default defineConfig({
-  base: resolveBase(process.env.VITE_BASE_PATH),
-  plugins: [react()],
+export default defineConfig(() => {
+  const plugins: PluginOption[] = [react()]
+
+  return {
+    base: resolveBase(process.env.VITE_BASE_PATH),
+    plugins,
+  }
 })
