@@ -427,7 +427,7 @@ export function MissionPanel({
   }
 
   return (
-    <section className="mission" aria-labelledby="mission-title">
+    <section className="mission" data-day={day} aria-labelledby="mission-title">
       <button type="button" className="link-button" onClick={onBack}>
         <span aria-hidden="true">←</span> {backLabel}
       </button>

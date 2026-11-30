@@ -4216,13 +4216,20 @@ h2:focus-visible {
 
 .mission__narrative-art {
   position: absolute;
-  bottom: -8%;
-  left: 3%;
+  bottom: 0;
+  left: 2%;
   z-index: 2;
-  width: clamp(2.6rem, 9vw, 4.6rem);
+  width: clamp(3.6rem, 13vw, 6.6rem);
   height: auto;
   object-fit: contain;
   filter: drop-shadow(0 0.4rem 0.8rem rgb(0 0 0 / 0.5));
+}
+
+/* Day 7 keeps the same frame but gives its mascot a little more presence: the
+   title column stays on the right and the wider artwork still sits below the
+   mission icon, clear of the brief and every control. */
+.mission[data-day='7'] .mission__narrative-art {
+  width: clamp(4.1rem, 15vw, 7.4rem);
 }
 
 .mission__icon {
@@ -4896,8 +4903,13 @@ p {
   }
 
   .mission__narrative-art {
-    bottom: -6%;
-    width: clamp(2rem, 8vw, 3rem);
+    bottom: 0;
+    left: 1%;
+    width: clamp(2.9rem, 12vw, 4.3rem);
+  }
+
+  .mission[data-day='7'] .mission__narrative-art {
+    width: clamp(3.3rem, 14vw, 4.9rem);
   }
 
   .tree__scene {
@@ -5553,56 +5565,6 @@ p {
 
 /* Day 25 digital special */
 
-.special25-spotlight {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.9rem;
-  align-items: center;
-  margin-top: 1.2rem;
-  padding: 1rem;
-  border: 1px solid var(--accent-strong);
-  border-radius: 1rem;
-  background:
-    radial-gradient(circle at 12% 20%, rgb(255 209 102 / 0.2), transparent 55%),
-    var(--bg-elevated);
-}
-
-.special25-spotlight__art {
-  font-size: 2.6rem;
-  line-height: 1;
-}
-
-.special25-spotlight__body {
-  display: flex;
-  flex: 1 1 16rem;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-
-.special25-spotlight__eyebrow {
-  margin: 0;
-  color: var(--accent);
-  font-size: 0.78rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.special25-spotlight h3 {
-  margin: 0;
-  font-size: 1.15rem;
-}
-
-.special25-spotlight p {
-  margin: 0;
-  color: var(--text-muted);
-}
-
-.special25-spotlight .button {
-  align-self: flex-start;
-  margin-top: 0.35rem;
-}
-
 .special25 {
   display: flex;
   flex-direction: column;
@@ -6000,11 +5962,6 @@ p {
 }
 
 @media (max-width: 640px) {
-  .special25-spotlight {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
   .special25__topbar {
     align-items: stretch;
   }
@@ -6038,8 +5995,7 @@ p {
 
 .mission,
 .app--home .welcome-card,
-.app--home .tree,
-.app--home .special25-spotlight {
+.app--home .tree {
   background:
     radial-gradient(circle at 12% 0%, rgb(255 209 102 / 0.16), transparent 46%),
     radial-gradient(circle at 90% 100%, rgb(98 142 82 / 0.12), transparent 52%),

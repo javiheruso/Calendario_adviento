@@ -107,8 +107,9 @@ function mediaRecorderSupports(mimeType: string): boolean {
 }
 
 /**
- * Day 7: a 72-second provisional silly carol with six timed vocal styles and a
- * synchronized lyric. Finishing the song always completes the mission.
+ * Day 7: a 72-second karaoke of the traditional «Arre borriquito» carol with six
+ * timed vocal styles and a synchronized lyric. Finishing the song always
+ * completes the mission.
  *
  * Recording is optional. When the family opts in, the front camera is requested
  * by default, the child may switch to the rear camera before recording, and
@@ -884,9 +885,9 @@ export function KaraokeGame({
       ) : null}
 
       <p className="game__lead">
-        Karaoke de {songLength} segundos con una letra provisional y seis estilos de
-        voz. Canta cada tramo como pida Trasto. La canción termina sola y completar la
-        misión no tiene penalización.
+        Karaoke de {songLength} segundos con la letra de «Arre borriquito» y seis
+        estilos de voz. Canta cada tramo como pida Trasto. La canción termina sola y
+        completar la misión no tiene penalización.
       </p>
 
       <progress
@@ -967,8 +968,8 @@ export function KaraokeGame({
           </ol>
           <p className="karaoke-stage__note">
             {instrumental
-              ? `Base instrumental local: ${instrumental.fileName}. La letra sigue siendo provisional.`
-              : 'Letra provisional. La música y la letra definitivas llegarán con los recursos finales; esta versión funciona sin audio obligatorio.'}
+              ? `Base instrumental local: ${instrumental.fileName}. La letra es «Arre borriquito».`
+              : 'Letra de «Arre borriquito». No hay base instrumental configurada todavía; esta versión funciona con la letra y el tiempo.'}
           </p>
         </section>
       ) : null}

@@ -420,6 +420,8 @@ test('the day 25 special stays independent, local and media-safe', () => {
   assert.match(calendar, /isSpecial25Available/)
   assert.match(calendar, /data-special25/)
   assert.match(calendar, /No necesita estrellas/)
+  assert.match(calendar, /door--special25/)
+  assert.doesNotMatch(calendar, /special25-spotlight/)
 
   assert.match(app, /special-25/)
   assert.match(app, /Special25AudioScope/)
@@ -452,7 +454,6 @@ test('the day 25 special stays independent, local and media-safe', () => {
   assert.doesNotMatch(adultPhoto, /fetch\(|XMLHttpRequest|sendBeacon|WebSocket/)
 
   for (const selector of [
-    '.special25-spotlight',
     '.special25-envelope',
     '.special25-photo',
     '.special25-sending',

@@ -2,9 +2,9 @@
  * Day 7 silly carol rules.
  *
  * The approved mission is a 60–90 second karaoke: six vocal-style orders
- * (robot, mouse, giant, sleepy, laugh, pop star) and a synchronized provisional
- * lyric. Finishing the song completes the mission; there is no score, timer
- * penalty or failed attempt.
+ * (robot, mouse, giant, sleepy, laugh, pop star) and a synchronized lyric from
+ * the traditional carol «Arre borriquito». Finishing the song completes the
+ * mission; there is no score, timer penalty or failed attempt.
  *
  * This module is intentionally pure: it does not touch the camera, microphone,
  * `MediaRecorder` or any audio file. Recording is an optional UI concern built
@@ -36,14 +36,20 @@ export const KARAOKE_TOTAL_SECONDS =
 /**
  * Authorized-content seam for day 7.
  *
- * No final lyric or music is shipped or invented here. When the family approves
- * a carol, only this configuration changes: an authorized lyric source, an
- * instrumental/vocal-guide path under `public/` and the approved timing. The
+ * The displayed lyric is the traditional «Arre borriquito», but no final
+ * authorized instrumental or guide vocal is shipped or invented here. When the
+ * family approves a base, only this configuration changes: an authorized source,
+ * an instrumental/vocal-guide path under `public/` and the approved timing. The
  * game UI, six styles and optional recording keep working unchanged.
  */
 export interface KaraokeContentConfig {
   readonly authorized: boolean
-  readonly lyricSource: 'provisional' | 'authorized'
+  /**
+   * Origin of the displayed lyric. It is the traditional public-domain carol
+   * «Arre borriquito»; no authorized recording exists yet. This field only
+   * describes the lyric text, never the instrumental, which stays unconfigured.
+   */
+  readonly lyricSource: 'traditional' | 'authorized'
   /** Public-relative path to the authorized instrumental track, if any. */
   readonly instrumentalPath: string | null
   /** Public-relative path to a guide vocal or reference recording, if any. */
@@ -56,7 +62,7 @@ export interface KaraokeContentConfig {
 
 export const KARAOKE_CONTENT_CONFIG: KaraokeContentConfig = {
   authorized: false,
-  lyricSource: 'provisional',
+  lyricSource: 'traditional',
   instrumentalPath: null,
   guideVocalPath: null,
   countdownSeconds: KARAOKE_COUNTDOWN_SECONDS,
@@ -106,8 +112,9 @@ export const KARAOKE_STYLES: readonly KaraokeStyle[] = [
  * `assetKey` through the published catalog. The contract keeps no path here:
  * `src` stays `null` and the runtime resolves the Pages-safe catalog entry.
  * Durations come from the reviewed package manifest; `sleepy` keeps its
- * original 5.6 seconds. The carol lyric and instrumental remain separate and
- * unauthorized (`KARAOKE_CONTENT_CONFIG.authorized === false`).
+ * original 5.6 seconds. The instrumental base remains separate and unauthorized
+ * (`KARAOKE_CONTENT_CONFIG.authorized === false`); the displayed traditional
+ * lyric is fixed in code.
  */
 export interface KaraokeStyleVoiceContract {
   readonly style: KaraokeStyleId
@@ -177,28 +184,29 @@ export interface KaraokeLine {
 }
 
 /**
- * Provisional lyric. It is deliberately silly and short; the final authorized
- * carol and its instrumental base are pending assets.
+ * Traditional «Arre borriquito» lyric, split into the fixed 12-line timeline.
+ * The carol is in the public domain; the instrumental base and the final
+ * family-authorized recording are not configured yet.
  */
-const PROVISIONAL_LYRICS: readonly {
+const TRADITIONAL_CAROL_LYRICS: readonly {
   readonly text: string
   readonly style: KaraokeStyleId
 }[] = [
-  { text: 'En el Polo Norte hay un taller', style: 'robot' },
-  { text: 'donde Trasto baila sin parar.', style: 'robot' },
-  { text: 'Un reno muy chico come turrón', style: 'mouse' },
-  { text: 'y un muñeco de nieve pide canción.', style: 'mouse' },
-  { text: '¡Bip, bop! La campana dice ¡hola!', style: 'giant' },
-  { text: 'Los calcetines cantan a la cola.', style: 'giant' },
-  { text: 'Un regalo salta como un saltamontes', style: 'sleepy' },
-  { text: 'y la estrella brilla en los rincones.', style: 'sleepy' },
-  { text: '¡Ja, ja, ja! Se ríe el villancico', style: 'laugh' },
-  { text: 'con un gigante un poco despistado.', style: 'laugh' },
-  { text: 'Duerme la luna, bosteza el trineo,', style: 'pop-star' },
-  { text: '¡Lara lara! ¡Qué disparate tan bonito!', style: 'pop-star' },
+  { text: 'Arre, borriquito, arre, burro, arre,', style: 'robot' },
+  { text: 'anda más deprisa, que llegamos tarde.', style: 'robot' },
+  { text: 'Arre, borriquito, vamos a Belén,', style: 'mouse' },
+  { text: 'que mañana es fiesta y al otro también.', style: 'mouse' },
+  { text: 'En el cielo hay una estrella', style: 'giant' },
+  { text: 'que a los Reyes Magos guía;', style: 'giant' },
+  { text: 'hacia Belén van los magos', style: 'sleepy' },
+  { text: 'para ver al tierno Niño.', style: 'sleepy' },
+  { text: 'Hacia el portal de Belén', style: 'laugh' },
+  { text: 'se dirige un pastorcito,', style: 'laugh' },
+  { text: 'cantando de esta manera', style: 'pop-star' },
+  { text: 'para alegrar el camino.', style: 'pop-star' },
 ]
 
-export const KARAOKE_LINES: readonly KaraokeLine[] = PROVISIONAL_LYRICS.map(
+export const KARAOKE_LINES: readonly KaraokeLine[] = TRADITIONAL_CAROL_LYRICS.map(
   (line, index) => ({
     id: `karaoke-line-${index + 1}`,
     startSeconds: index * KARAOKE_LINE_SECONDS,

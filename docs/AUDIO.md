@@ -120,9 +120,10 @@ Mapping rules in `audioPackBoundary.ts`:
 
 - The 236 final MP3 files are published. Contractual review of the ElevenLabs provenance
   remains pending; publication is an owner decision, not a provider approval.
-- The six day 7 style locutions are published and active by `asset_key`; the karaoke
-  instrumental and lyric are still an adult local choice, not published, so the carol
-  itself remains unauthorized.
+- The six day 7 style locutions are published and active by `asset_key`; the
+  instrumental base is still an adult local choice, not published, and no lyric audio is
+  published. The displayed traditional «Arre borriquito» lyric is fixed in code; the carol
+  audio remains unauthorized.
 - The recording mix still captures the camera/microphone stream only. Blending the local
   instrumental and the manager voices into `MediaRecorder` is not implemented; doing so
   safely needs a real-device audio graph pass. The UI already states that only camera and

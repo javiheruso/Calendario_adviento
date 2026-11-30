@@ -166,8 +166,9 @@ checklist.
 1. Run A1–A42 and P1–P10 on the family device and record the evidence.
 2. Keep the contractual review of the ElevenLabs provenance open and tracked outside this
    document; do not describe the current publication as provider-approved.
-3. Keep the karaoke instrumental and lyric local unless a separate authorization covers
-   them. The six style locutions are published; the carol base and lyric are not.
+3. Keep the karaoke instrumental base local unless a separate authorization covers it.
+   The six style locutions are published; the carol base and lyric audio are not. The
+   displayed traditional «Arre borriquito» lyric is fixed in code.
 4. Treat the recording mix (base + manager voices into `MediaRecorder`) as pending
    real-device work; the current safe path records camera and microphone only.
 5. Close the real-device QA and contractual review items before calling audio final.

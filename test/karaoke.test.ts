@@ -47,9 +47,9 @@ function atSong(seconds: number) {
   return advanceKaraoke(started, KARAOKE_COUNTDOWN_SECONDS + seconds)
 }
 
-test('the authorized-content seam is explicit and ships no track or final lyric', () => {
+test('the authorized-content seam is explicit and ships no audio track', () => {
   assert.equal(KARAOKE_CONTENT_CONFIG.authorized, false)
-  assert.equal(KARAOKE_CONTENT_CONFIG.lyricSource, 'provisional')
+  assert.equal(KARAOKE_CONTENT_CONFIG.lyricSource, 'traditional')
   assert.equal(KARAOKE_CONTENT_CONFIG.instrumentalPath, null)
   assert.equal(KARAOKE_CONTENT_CONFIG.guideVocalPath, null)
   assert.equal(KARAOKE_CONTENT_CONFIG.countdownSeconds, KARAOKE_COUNTDOWN_SECONDS)
@@ -58,7 +58,7 @@ test('the authorized-content seam is explicit and ships no track or final lyric'
   assert.equal(KARAOKE_CONTENT_CONFIG.lineSeconds, KARAOKE_LINE_SECONDS)
 })
 
-test('the provisional song lasts between 60 and 90 seconds and keeps six styles', () => {
+test('the fixed song lasts between 60 and 90 seconds and keeps six styles', () => {
   assert.ok(KARAOKE_SONG_SECONDS >= 60 && KARAOKE_SONG_SECONDS <= 90)
   assert.equal(KARAOKE_SONG_SECONDS, KARAOKE_LINES.length * KARAOKE_LINE_SECONDS)
   assert.equal(KARAOKE_TOTAL_SECONDS, KARAOKE_COUNTDOWN_SECONDS + KARAOKE_SONG_SECONDS)
@@ -74,7 +74,7 @@ test('the provisional song lasts between 60 and 90 seconds and keeps six styles'
   }
 })
 
-test('the provisional lyric is contiguous and matches its style block', () => {
+test('the fixed lyric is contiguous and matches its style block', () => {
   assert.equal(KARAOKE_LINES.length, 12)
 
   for (const [index, line] of KARAOKE_LINES.entries()) {
@@ -88,6 +88,17 @@ test('the provisional lyric is contiguous and matches its style block', () => {
   }
 
   assert.equal(KARAOKE_LINES.at(-1)?.endSeconds, KARAOKE_SONG_SECONDS)
+})
+
+test('the displayed lyric is the traditional Arre borriquito carol', () => {
+  assert.equal(KARAOKE_LINES.length, 12)
+
+  const lyric = KARAOKE_LINES.map((line) => line.text).join(' ')
+
+  assert.match(lyric, /Arre, borriquito/)
+  assert.match(lyric, /vamos a Belén/)
+  assert.match(lyric, /que mañana es fiesta/)
+  assert.doesNotMatch(lyric, /Polo Norte hay un taller|saltamontes/)
 })
 
 test('the timeline stays ready until the child starts and then counts 3, 2, 1', () => {

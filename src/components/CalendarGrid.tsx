@@ -59,7 +59,7 @@ export function CalendarGrid({
   return (
     <section className="calendar" aria-labelledby="calendar-title">
       <h2 id="calendar-title" tabIndex={-1}>
-        Las 24 puertas
+        Las 24 puertas y el día 25
       </h2>
 
       {seasonNotStarted ? (
@@ -113,32 +113,40 @@ export function CalendarGrid({
             </li>
           )
         })}
-      </ul>
 
-      <section className="special25-spotlight" aria-labelledby="special25-spotlight-title">
-        <div className="special25-spotlight__art" aria-hidden="true">
-          <AssetGlyph asset={getAsset('special25.envelope')} label={false} />
-        </div>
-        <div className="special25-spotlight__body">
-          <p className="special25-spotlight__eyebrow">25 de diciembre</p>
-          <h3 id="special25-spotlight-title">El sobre mágico de Trasto</h3>
-          <p>
-            Un recuerdo digital independiente de las 24 misiones. No necesita estrellas y
-            no cambia el calendario.
-          </p>
+        <li>
           <button
             type="button"
-            className="button button--secondary"
+            className={`door door--special25 door--${
+              specialAvailable ? 'available' : 'locked'
+            }`}
             data-special25
             disabled={!specialAvailable}
+            aria-label={`Día 25: El sobre mágico de Trasto. ${
+              specialAvailable ? 'Disponible' : 'Se abrirá el 25 de diciembre'
+            }. No necesita estrellas.`}
             onClick={onOpenSpecial}
           >
-            {specialAvailable
-              ? 'Abrir el sobre mágico'
-              : 'Se abrirá el 25 de diciembre'}
+            <span className="door__art" aria-hidden="true">
+              <AssetGlyph
+                asset={getAsset(
+                  specialAvailable ? 'ui.door.open' : 'ui.door.closed',
+                )}
+                label={false}
+              />
+            </span>
+            <span className="door__number" aria-hidden="true">
+              25
+            </span>
+            <span className="door__icon" aria-hidden="true">
+              <AssetGlyph asset={getAsset('game.craft.letter')} label={false} />
+            </span>
+            <span className="door__state" aria-hidden="true">
+              {specialAvailable ? 'Disponible' : 'Se abrirá el 25 de diciembre'}
+            </span>
           </button>
-        </div>
-      </section>
+        </li>
+      </ul>
     </section>
   )
 }

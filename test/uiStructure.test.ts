@@ -94,3 +94,42 @@ test('the mission frame styles the final artwork as a full hero background', () 
   assert.match(frame, /position:\s*absolute/)
   assert.match(frame, /object-fit:\s*fill/)
 })
+
+test('the bottom-left mission mascot grows inside the frame and day 7 leads', () => {
+  const css = readFileSync(CSS_PATH, 'utf8')
+  const mascot = ruleBody(css, '.mission__narrative-art')
+  const daySeven = ruleBody(css, ".mission[data-day='7'] .mission__narrative-art")
+
+  // Clearly larger than the previous 2.6–4.6rem / 2–3rem sizes, anchored at
+  // the frame edge so the artwork reads as part of the composition.
+  assert.match(mascot, /bottom:\s*0/)
+  assert.match(mascot, /width:\s*clamp\(3\.6rem,\s*13vw,\s*6\.6rem\)/)
+  assert.ok(daySeven.length > 0, 'day 7 must have a dedicated mascot size')
+  assert.match(daySeven, /width:\s*clamp\(4\.1rem,\s*15vw,\s*7\.4rem\)/)
+
+  // The compact mobile frame keeps a proportional, larger mascot too.
+  assert.match(
+    css,
+    /@media \(max-width: 640px\)[\s\S]*\.mission__narrative-art\s*\{[^}]*width:\s*clamp\(2\.9rem,\s*12vw,\s*4\.3rem\)/,
+  )
+  assert.match(
+    css,
+    /@media \(max-width: 640px\)[\s\S]*\.mission\[data-day='7'\] \.mission__narrative-art\s*\{[^}]*width:\s*clamp\(3\.3rem,\s*14vw,\s*4\.9rem\)/,
+  )
+})
+
+test('day 25 is a normal door inside the calendar grid', () => {
+  const source = readSource('components/CalendarGrid.tsx')
+  const gridStart = source.indexOf('<ul className="calendar__grid">')
+  const gridEnd = source.indexOf('</ul>', gridStart)
+  const special25 = source.indexOf('data-special25')
+
+  assert.ok(gridStart > -1 && gridEnd > gridStart, 'the calendar grid must exist')
+  assert.ok(
+    special25 > gridStart && special25 < gridEnd,
+    'the day 25 door must live inside the calendar grid',
+  )
+  assert.match(source, /door--special25/)
+  assert.match(source, /getAsset\('game\.craft\.letter'\)/)
+  assert.doesNotMatch(source, /special25-spotlight/)
+})
