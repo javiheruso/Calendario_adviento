@@ -21,7 +21,7 @@ This checklist verifies the adult-only capture flow added to the private album: 
 | Parental camera switch | Both states must be tested: enabled (default) and disabled from "Cámara y grabación opcional" |
 | Child access | The normal child calendar without unlocking the panel |
 | Storage | Enough free space for a few photos; a second run can simulate low storage |
-| Network | Online only for the first load; capture and save must work offline afterwards |
+| Network | Online for the first load and, only if configured, the optional family sync (config/progress). Capture, save and album browsing must work offline afterwards |
 
 ## Test matrix
 
@@ -44,7 +44,7 @@ This checklist verifies the adult-only capture flow added to the private album: 
 | C15 | Track release on close | With the live preview open, press "Cancelar sin guardar", then "Volver al panel familiar" | The camera indicator turns off immediately; no stream remains |
 | C16 | Track release on lock or reload | With the live preview open, press "Bloquear panel" and reload the page | The camera indicator turns off; no permission prompt remains active |
 | C17 | Track release on switch | With the live preview open, alternate Frontal and Trasera several times | At most one stream is active; no stalled preview or duplicate camera indicator |
-| C18 | Local-only privacy | With DevTools Network open, capture and save | No image request or upload appears; the record exists only in IndexedDB |
+| C18 | Local-only privacy | With DevTools Network open, capture and save | No image request or media upload appears; the record exists only in IndexedDB. A configured family sync may fetch config/progress, never the photo |
 | C19 | Offline capture | Load the app once, enable DevTools offline, then capture and save | Capture and save still work because they are local |
 | C20 | Mobile layout and touch | Repeat C2–C6 on a phone in portrait and landscape | Buttons remain reachable, the preview is readable and no control is clipped |
 | C21 | Parental switch off for album capture | In the adult panel disable "Permitir cámara y grabación opcional", then open the album capture section | A clear disabled notice appears; no permission prompt is shown; the capture form is absent; gallery import still works |
@@ -52,7 +52,7 @@ This checklist verifies the adult-only capture flow added to the private album: 
 | C23 | Late camera request after song exit | Throttle CPU or add latency to `getUserMedia`, enable recording, start the song, then let the song finish or leave the mission before permission resolves | The camera indicator never stays on; any late stream tracks stop immediately; no preview attaches to the finished session |
 | C24 | Day 25 adult Trasto photo | Unlock the panel, open the day 25 section and load a photo; preview it, replace it and delete it with confirmation | The preview updates on each action; replacement keeps one day 25 album record; deletion removes only the Trasto photo; every failure is reported honestly |
 | C25 | Day 25 child camera and gallery | Open the day 25 special from the calendar, press «Hacer una foto», capture and preview; then repeat with «Elegir de la galería» | Both paths show a preview; the camera stops after capture; «Repetir» clears the preview and opens a fresh choice; no album record exists before the explicit send |
-| C26 | Day 25 send and album memory | Press «Enviar al Polo Norte» after choosing a photo | The local animation runs, the child photo appears in the day 25 album group, both photos are shown as the memory and no network request appears |
+| C26 | Day 25 send and album memory | Press «Enviar al Polo Norte» after choosing a photo | The local animation runs, the child photo appears in the day 25 album group, both photos are shown as the memory and no media upload or photo sync request appears |
 | C27 | Day 25 no-photo path | From the message or photo step press «Terminar sin enviar foto» | The farewell appears, no album record is written and the physical letter/diploma notice remains visible |
 | C28 | Day 25 camera permission, switch and cleanup | Repeat C9, C10, C12, C15 and C21 inside the day 25 special | The same notices and fallbacks apply; the gallery and no-photo path remain usable; no camera indicator stays on |
 

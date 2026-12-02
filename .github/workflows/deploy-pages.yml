@@ -37,6 +37,12 @@ jobs:
           # A project site is served under /<repository>/. Deriving the base
           # from the repository name keeps a rename working without code edits.
           VITE_BASE_PATH: /${{ github.event.repository.name }}/
+          # Optional family sync. Configure these as repository Variables
+          # (Settings → Secrets and variables → Actions → Variables), not as
+          # secrets: the browser bundle needs the public URL and publishable key.
+          # Empty values keep the app fully local/offline.
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5

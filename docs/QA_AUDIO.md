@@ -35,7 +35,7 @@ MP3 files and the six day 25 special cues in production.
 | Speakers | Device volume audible but comfortable; headphones optional |
 | Adult access | A configured PIN and an unlocked parental panel |
 | Child access | The normal child calendar without unlocking the panel |
-| Network | Static assets only; no upload, telemetry or third-party audio request |
+| Network | Audio uses static assets only; no upload, telemetry or third-party audio request. The optional family sync is a separate Supabase path and never sends audio. |
 | Pack | The 236 MP3 files already ship in `dist/assets/audio/final/`; no ZIP or dev route is needed |
 
 ## Test matrix

@@ -9,13 +9,16 @@ import {
   type MissionDay,
 } from '../domain/types'
 import type { AlbumStore } from '../storage/albumStore'
+import type { FamilySyncApi } from '../sync/useFamilySync'
 import { AudioSettingsSection } from './AudioSettingsSection'
+import { FamilySyncSection } from './FamilySyncSection'
 import { KaraokeSettingsSection } from './KaraokeSettingsSection'
 import { Special25AdultPhoto } from './Special25AdultPhoto'
 
 interface AdultPanelProps {
   config: AppConfig
   demoMode: boolean
+  familySync: FamilySyncApi
   persistenceError: boolean
   demoPersistenceError: boolean
   audioPreferences: AudioPreferences
@@ -142,6 +145,7 @@ function AdultDayEditor({
 export function AdultPanel({
   config,
   demoMode,
+  familySync,
   persistenceError,
   demoPersistenceError,
   audioPreferences,
@@ -231,6 +235,26 @@ export function AdultPanel({
           )}
         </div>
       </section>
+
+      <FamilySyncSection
+        configured={familySync.isConfigured}
+        demoMode={demoMode}
+        status={familySync.status}
+        sessionEmail={familySync.sessionEmail}
+        busy={familySync.busy}
+        error={familySync.error}
+        online={familySync.online}
+        remoteMissing={familySync.remoteMissing}
+        canImportLocal={familySync.canImportLocal}
+        conflicts={familySync.conflicts}
+        onSignIn={familySync.signIn}
+        onSignOut={familySync.signOut}
+        onSyncNow={familySync.syncNow}
+        onExportBackup={familySync.exportBackup}
+        onImportLocal={familySync.importLocal}
+        onRecoverFromRemote={familySync.recoverFromRemote}
+        onResolveConflict={familySync.resolveConflict}
+      />
 
       <section className="adult-section" aria-labelledby="adult-camera-title">
         <h3 id="adult-camera-title">Cámara y grabación opcional</h3>

@@ -224,6 +224,67 @@ function removeSnapshot(storage: Storage | null, key: string): boolean {
   }
 }
 
+/**
+ * Reports whether the child snapshot in storage is safe to upload. A missing,
+ * corrupt or unknown-schema snapshot must never be replaced by in-memory
+ * defaults during a family sync.
+ */
+export type StoredAppStateStatus = 'valid' | 'missing' | 'invalid'
+
+export function inspectStoredAppState(
+  storage: Storage | null = defaultStorage(),
+): StoredAppStateStatus {
+  if (!storage) {
+    return 'missing'
+  }
+
+  let raw: string | null
+
+  try {
+    raw = storage.getItem(STORAGE_KEY)
+  } catch {
+    return 'invalid'
+  }
+
+  if (!raw) {
+    return 'missing'
+  }
+
+  try {
+    const parsed = JSON.parse(raw) as unknown
+
+    if (!isObject(parsed) || parsed.schemaVersion !== SCHEMA_VERSION) {
+      return 'invalid'
+    }
+
+    if (
+      !isObject(parsed.config) ||
+      !isObject(parsed.config.parental) ||
+      !isObject(parsed.config.days) ||
+      !isObject(parsed.progress) ||
+      !isObject(parsed.progress.days)
+    ) {
+      return 'invalid'
+    }
+
+    // Every mission day must exist before the snapshot can be uploaded or
+    // merged. A partial document is treated as incomplete instead of being
+    // repaired with defaults, because those defaults could overwrite a
+    // configured remote day.
+    for (const day of MISSION_DAYS) {
+      const settings = parsed.config.days[String(day)]
+
+      if (!isObject(settings) || !isObject(settings.hints)) {
+        return 'invalid'
+      }
+    }
+
+    return 'valid'
+  } catch {
+    return 'invalid'
+  }
+}
+
 export function loadAppState(storage: Storage | null = defaultStorage()): AppState {
   return readSnapshot(storage, STORAGE_KEY, normalizeState, createInitialState)
 }

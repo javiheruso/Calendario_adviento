@@ -1,6 +1,8 @@
 # Deploy to GitHub Pages
 
-The app is a static Vite build with no backend, so GitHub Pages can host it directly. A GitHub Actions workflow builds `dist/` with `npm ci` and publishes it with the official Pages actions. The 236 final MP3 files live under `public/assets/audio/final/` and are copied into `dist/` like the artwork; they follow the same `VITE_BASE_PATH` as every other static asset. Publication of this audio is an owner decision with contractual review of the ElevenLabs provenance still pending; it is not a claim of provider approval.
+The app is a static Vite build, so GitHub Pages can host it directly. The only optional backend is the approved family sync described in [`FAMILY_SYNC.md`](./FAMILY_SYNC.md): it stores per-day configuration and real progress in Supabase, never album media, PIN, audio preferences or demo evidence. Without its two public variables the deployed app stays fully local/offline.
+
+A GitHub Actions workflow builds `dist/` with `npm ci` and publishes it with the official Pages actions. The 236 final MP3 files live under `public/assets/audio/final/` and are copied into `dist/` like the artwork; they follow the same `VITE_BASE_PATH` as every other static asset. Publication of this audio is an owner decision with contractual review of the ElevenLabs provenance still pending; it is not a claim of provider approval.
 
 Nothing in the repository was committed, pushed, authenticated or deployed for this setup.
 
@@ -28,6 +30,46 @@ Nothing in the repository was committed, pushed, authenticated or deployed for t
 Permissions are the minimum required: `contents: read`, `pages: write` and `id-token: write`. The `pages` concurrency group allows one deployment at a time and does not cancel a deployment already in progress.
 
 Action majors were checked against their latest releases on 2026-11-27. Review them when GitHub announces a new major.
+
+## Optional family sync variables
+
+The workflow reads two **repository Variables**:
+
+| Variable | Purpose |
+|----------|---------|
+| `VITE_SUPABASE_URL` | Supabase project URL |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Public publishable/anon key |
+
+Configure them under **Settings → Secrets and variables → Actions → Variables**.
+They are Variables, not Secrets, because Vite embeds them in the public static
+bundle. Never add a `service_role` key, a secret key or a password there.
+
+Leave both unset to deploy the local/offline app. The family panel then reports
+"No configurado" and nothing leaves the device. The full manual Supabase setup,
+migration, security checks and rollback are in [`FAMILY_SYNC.md`](./FAMILY_SYNC.md).
+
+### First real connection on the deployed site
+
+Use the real family account from the deployed HTTPS URL, never a test account or
+values written into the repository.
+
+1. **Source device:** open the family panel and download the JSON local backup.
+   Verify the file in the download folder before signing in. Sign in, wait for
+   **Nube vacía**, enable the import through the backup check and import once.
+   Confirm **Sincronizado**.
+2. **Second device:** sign in with the same account. The app pulls and merges;
+   do not import. Confirm the configured hints and stars are present.
+3. **Offline/reconnect:** change a hint or earn a star with the network off,
+   confirm **Sin conexión** keeps it, reconnect and wait for **Sincronizado**.
+4. **Conflict:** change the same day differently on both devices, reconnect and
+   resolve it explicitly with **Usar local** / **Usar remoto**.
+5. **Pending:** the `anon`/RLS two-account check needs a second Supabase account
+   and dashboard access. It was not executed here; follow
+   [`QA_FAMILY_SYNC.md`](./QA_FAMILY_SYNC.md).
+
+The JSON backup contains private configuration, including the parental PIN hash
+(never plain text). It is downloaded locally and is never uploaded to Supabase;
+keep it out of the repository, issues and chat.
 
 ## Base path and repository renames
 
@@ -155,4 +197,11 @@ No `.nojekyll` file is needed: the Actions artifact deployment does not run Jeky
 - [ ] `npm run build`, `npm test` and `npm run lint` pass locally.
 - [ ] HTTPS padlock is present and **Enforce HTTPS** is enabled when available.
 - [ ] PIN, album save and camera flows work on the deployed URL.
-- [ ] The app makes no backend, upload or telemetry requests.
+- [ ] Family sync Variables are configured only if the optional backend is wanted; otherwise both are unset and the panel reports "No configurado".
+- [ ] If sync is enabled: the migration was applied manually, sign-ups are disabled, the single account exists, and two devices merge/conflict correctly.
+- [ ] Before the first import, the source device downloaded the local JSON backup and the import stayed disabled until the backup check.
+- [ ] Offline/reconnect preserved a local star or hint, and the real two-device protocol in [`FAMILY_SYNC.md`](./FAMILY_SYNC.md) was followed.
+- [ ] The `anon`/RLS two-account check is recorded in [`QA_FAMILY_SYNC.md`](./QA_FAMILY_SYNC.md), or explicitly marked pending.
+- [ ] No real Supabase URL, account email, password or backup JSON is committed or pasted into tracked files.
+- [ ] No service-role key, secret key or password is present in the repository, workflow, bundle or docs.
+- [ ] No private media, PIN, audio preferences, album, karaoke or demo data is sent to the backend.

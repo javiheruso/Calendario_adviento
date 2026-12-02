@@ -51,6 +51,11 @@ import {
   starEarnedDetail,
 } from './domain/reward'
 import {
+  applySyncSnapshotToState,
+  diffConfigDays,
+  type SyncSnapshot,
+} from './domain/sync'
+import {
   TOTAL_MISSIONS,
   type AppConfig,
   type AppState,
@@ -67,12 +72,14 @@ import {
   saveAudioPreferences,
 } from './storage/audioPreferences'
 import {
+  inspectStoredAppState,
   loadAppState,
   loadDemoProgress,
   resetDemoProgress,
   saveAppState,
   saveDemoProgress,
 } from './storage/localState'
+import { useFamilySync } from './sync/useFamilySync'
 
 type View =
   | { kind: 'calendar' }
@@ -114,6 +121,7 @@ const DEVELOPMENT_BUILD = import.meta.env.DEV
 
 export default function App() {
   const [state, setState] = useState<AppState>(loadAppState)
+  const appStateRef = useRef(state)
   const [audioPreferences, setAudioPreferences] = useState<AudioPreferences>(
     loadAudioPreferences,
   )
@@ -135,6 +143,10 @@ export default function App() {
   // Local clock snapshot: refresh it so a door opens at local midnight without
   // a reload, without reading an impure clock during render.
   const [now, setNow] = useState(() => new Date())
+
+  useEffect(() => {
+    appStateRef.current = state
+  }, [state])
 
   useEffect(() => {
     const interval = window.setInterval(() => setNow(new Date()), 60_000)
@@ -183,7 +195,17 @@ export default function App() {
   // session they cannot change date access or switch the progress store.
   const effectiveDemoMode = adultUnlocked && demoMode
   const previewing = adultUnlocked && view.kind === 'preview'
+  const special25Preview =
+    adultUnlocked && view.kind === 'special-25' && view.preview
   const usingDemoProgress = effectiveDemoMode || previewing
+  // Demo, mission preview and the day 25 adult preview never run sync.
+  const syncPaused = usingDemoProgress || special25Preview
+  const familySync = useFamilySync({
+    enabled: !syncPaused,
+    getState: () => appStateRef.current,
+    applySnapshot: applySyncSnapshot,
+    localSnapshotStatus: inspectStoredAppState,
+  })
   const access: CalendarAccess = { adultPreview: usingDemoProgress }
   const activeProgress = usingDemoProgress ? demoProgress : state.progress
   const hasPin = Boolean(state.config.parental.pin)
@@ -245,10 +267,34 @@ export default function App() {
   }, [focusKey])
 
   function persistChildState(nextState: AppState): boolean {
+    appStateRef.current = nextState
     setState(nextState)
     const saved = saveAppState(nextState)
     setPersistenceError(!saved)
     return saved
+  }
+
+  /**
+   * Applies a merged remote snapshot only after it can be written locally.
+   * Demo and preview never reach this path; the caller still guards them.
+   */
+  function applySyncSnapshot(snapshot: SyncSnapshot): boolean {
+    if (usingDemoProgress) {
+      return false
+    }
+
+    const nextState = applySyncSnapshotToState(appStateRef.current, snapshot)
+    const saved = saveAppState(nextState)
+
+    if (!saved) {
+      setPersistenceError(true)
+      return false
+    }
+
+    appStateRef.current = nextState
+    setState(nextState)
+    setPersistenceError(false)
+    return true
   }
 
   function commitChildProgress(next: ProgressState): boolean {
@@ -261,9 +307,17 @@ export default function App() {
     const saved = persistBeforePublish(
       { ...state, progress: next },
       saveAppState,
-      setState,
+      (nextState) => {
+        appStateRef.current = nextState
+        setState(nextState)
+      },
     )
     setPersistenceError(!saved)
+
+    if (saved) {
+      familySync.notifyProgressChange()
+    }
+
     return saved
   }
 
@@ -272,7 +326,11 @@ export default function App() {
       return
     }
 
-    persistChildState({ ...state, config: next })
+    const changedDays = diffConfigDays(state.config, next)
+
+    if (persistChildState({ ...state, config: next })) {
+      familySync.notifyConfigChange(changedDays, next)
+    }
   }
 
   function commitDemoProgress(next: ProgressState): boolean {
@@ -751,6 +809,7 @@ export default function App() {
           <AdultPanel
             config={state.config}
             demoMode={effectiveDemoMode}
+            familySync={familySync}
             persistenceError={persistenceError}
             demoPersistenceError={demoPersistenceError}
             audioPreferences={audioPreferences}

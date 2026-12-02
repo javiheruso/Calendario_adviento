@@ -46,12 +46,12 @@ Phase P0 fixed the stack, data contracts and local-first boundary. Phase P1 adde
 |-------|----------|-----|
 | UI | React 19 + TypeScript, built with Vite | Approved stack; static output and a fast dev loop |
 | Rendering | Single-page app, local view state, no router | Calendar, mission, gate and panel are local views; a router would add a dependency without a URL requirement |
-| Hosting | Static HTTPS on GitHub Pages, no backend | Approved target; all data stays local |
+| Hosting | Static HTTPS on GitHub Pages; optional Supabase family sync for per-day config and real progress only | The sync is an approved architecture change; without its public variables the app stays fully local |
 | Styling | Plain CSS, mobile-first, safe-area padding | No CSS framework needed for a small touch-first UI |
 | Build base | `VITE_BASE_PATH` drives `base`; the Pages workflow sets `/<repository>/` and local builds fall back to `./` | Project Pages needs the repository segment; deriving it in the workflow survives a repository rename |
 | Deployment | GitHub Actions builds `dist/` with `npm ci` and deploys it with `upload-pages-artifact` + `deploy-pages` | No branch publishing, no build artifacts in the repository and no extra dependency; see `docs/DEPLOYMENT.md` |
 | Offline / PWA | Deferred | Not an approved requirement; no manifest or service worker |
-| Dependencies | Only React runtime + standard tooling | The spec forbids unnecessary frameworks and infrastructure; the ZIP writer lives in the repository instead of adding a package |
+| Dependencies | React runtime, `@supabase/supabase-js` for the approved optional sync, and standard tooling | The sync client is the only added runtime dependency; the ZIP writer still lives in the repository instead of adding a package |
 
 ## Local-first persistence
 
@@ -61,7 +61,7 @@ Phase P0 fixed the stack, data contracts and local-first boundary. Phase P1 adde
 | Demo and preview progress | `localStorage`, key `los24regalos:demo:v1` | Isolated data that can never grant or remove a child star |
 | Album metadata and blobs | IndexedDB database `los24regalos-album`, stores `metadata` and `media` | Blobs do not belong in `localStorage`; the metadata store lists the album without loading every blob |
 | Persistent storage | `navigator.storage.persist()` when available | Best effort only; a denial is shown, never hidden |
-| Sync / upload | None | No backend and no private media ever leaves the device |
+| Family sync | Optional Supabase row under `los24regalos:sync:v1` metadata | Approved sync of per-day config and real progress only; never PIN, camera/audio prefs, album media, karaoke data or demo/preview progress |
 
 - The child snapshot carries `schemaVersion: 1` and an `AppState` shape.
 - The demo snapshot carries `schemaVersion: 1` and only `progress`; configuration is always read from the live child config so a preview matches the real hints.
@@ -72,6 +72,31 @@ Phase P0 fixed the stack, data contracts and local-first boundary. Phase P1 adde
 - Album media never enters `AppState` or `localStorage`. The album database has its own version (`ALBUM_DB_VERSION`); a future schema change must add an upgrade path before bumping it.
 - Album operations reject with stable codes (`quota`, `unavailable`, `blocked`, `transaction`, `not-found`). The UI maps codes to family-facing messages and only reports success after the IndexedDB transaction resolves.
 - The album asks for persistent storage when the adult opens it and, best effort, when day 7 saves a clip. The browser may still evict data; the album always recommends exporting.
+
+## Optional family sync
+
+Approved architecture change: an optional Supabase-backed sync for family
+displays. The full setup, migration and rollback live in
+[`docs/FAMILY_SYNC.md`](./FAMILY_SYNC.md).
+
+| Topic | Decision | Why |
+|-------|----------|-----|
+| Scope | Sync only per-day config (hints, hiding spot, manual unlock) and real mission progress | The family needs the same clues and stars on another device; media, PIN and preferences stay local |
+| Exclusions | PIN, camera/audio prefs, album blobs, karaoke instrumental/timing, demo and preview are never projected | Avoids turning private media or local-only controls into a backend feature |
+| Local first | `los24regalos:v1` remains the offline copy; a remote write happens only after the local save succeeds | The child flow must never wait for the network |
+| Projection | `src/domain/sync.ts` is pure and has no DOM/Supabase import | The Node test build can cover merge, projection, hashes and exclusions |
+| Merge | Progress keeps the first non-null timestamp; config is three-way merged per day against a stored base snapshot; the current local snapshot is re-read after every await | Stars and revealed hints cannot be lost; an edit made during a request is included and stays pending if it happened after the push |
+| First connection | Remote configured values always beat local defaults; remote empty requires an explicit "import local" action; invalid/incomplete local data stops auto-sync before any remote read/write | Never overwrite remote hints with defaults, never upload defaults and never replace the remote row from an invalid local copy |
+| Recovery | Missing/corrupt/incomplete local data shows a `needs-recovery` state with an explicit "recover from cloud" action | An adult decides when to replace an unusable local copy; the remote is read-only for this action |
+| Conflicts | Persisted in `los24regalos:sync:v1` with the real remote snapshot as base and shown per day; "use local" reads the current edit and only the chosen day changes | Non-conflicting local-only days survive both choices; no synthetic base or stale local copy |
+| Pending conflicts | Sync attempts are blocked while any conflict is unresolved | Advancing the base cannot mask a pending conflict or push an unresolved day |
+| Concurrency | `family_sync_apply(expected_revision, next_snapshot)` locks the row and compares `revision` atomically | Two devices cannot overwrite each other; the client re-reads and retries once |
+| Security | RLS enabled and forced, own-row select/insert/update/delete policies, `SECURITY INVOKER` RPC, `anon` revoked; `sb_secret_` and service-role JWTs rejected | No service-role or RLS bypass in the browser path |
+| Auth | Email/password from the adult panel only, persistent session and refresh, local-scope sign-out, no registration UI | The single family account is created manually in the Supabase dashboard; local sign-out works offline and does not revoke the other phone |
+| Metadata isolation | `los24regalos:sync:v1` stores the Supabase user id and is reset on sign-out or account change | One user's base/conflicts cannot leak into another session |
+| PIN | Stays strictly local and is independent from the Supabase session | It is a household barrier, not a remote permission |
+| Retry | Debounced auto-sync on save, `online`, `focus`, `visibilitychange` and `pageshow` | Offline changes are kept and retried without blocking the child |
+| Configuration | `VITE_SUPABASE_URL` + `VITE_SUPABASE_PUBLISHABLE_KEY`, documented in `.env.example` and GitHub Actions Variables | Public browser config only; missing values keep the app offline |
 
 ## Data model
 
@@ -338,7 +363,7 @@ type View =
 | Persistent storage | `navigator.storage.persist()` is requested when the adult opens the album and, best effort, when day 7 saves. `persisted()` and `estimate()` feed the panel. Unsupported, denied and estimate-failure states are all shown |
 | Quota and failures | IndexedDB errors are mapped to `quota`, `unavailable`, `blocked`, `transaction` or `not-found`. A failed import or save never claims success; the panel suggests exporting and freeing space |
 | Data-loss warning | The album states that clearing browser data, uninstalling or storage pressure can erase memories, and recommends periodic export |
-| Privacy | No upload, backend, sync or external service. Object URLs are local; media stays in the browser database |
+| Privacy | No media upload, media sync, backend or external media service. Object URLs are local; media stays in the browser database. The separate family sync only handles config/progress |
 | Not included | Encryption at rest, import from a share sheet, ZIP64/compression, background backup, album video capture and executed real-device media QA (pending checklist in `docs/QA_CAMERA_CAPTURE.md`) |
 
 ## Direct photo capture (P11)
@@ -356,7 +381,7 @@ type View =
 | Discard and cancel | "Descartar y repetir" revokes the preview URL and reopens the camera. "Cancelar sin guardar" closes the section without touching storage. Both paths stop every track |
 | Track release | Streams stop on capture success, facing change, retake, cancel, close and unmount. A request that resolves after unmount or after a newer request is stopped immediately |
 | Failure handling | Missing `getUserMedia`, missing `canvas.toBlob`, permission denial, missing or busy camera, failed switch, empty frame, null blob, thrown `toBlob`, empty blob, quota, blocked storage and transaction failures all surface as notices. None blocks gallery import or the rest of the album |
-| Privacy | No upload, backend, AI, sync or external service. Object URLs are local and revoked. The camera is absent from child mode by construction, not only by CSS |
+| Privacy | No media upload, media sync, backend, AI or external media service. Object URLs are local and revoked. The camera is absent from child mode by construction, not only by CSS; the family sync never receives photos |
 | QA | The automated suite covers capability decisions, size clamping, file naming, the canvas/blob orchestration and storage acceptance. Real-device execution is documented in `docs/QA_CAMERA_CAPTURE.md` and remains pending |
 
 ## Day 25 digital special (P13)
@@ -505,6 +530,7 @@ Coverage includes:
 - Maths contracts: static checks that days 14 and 24 render no numeric values inside operations, keep a separate table and use the existing illustration keys. The approved values and results remain 2/695 and 4/64.
 - Second integration UI contracts: static checks for the mobile CSS block, no overflow, the 9×11 maze source, wooden tiles, hold-to-reveal handlers, shared bell stand, single Copito figure, one-shot conjure and auto-advance seams.
 - Star tree: day 24 owns the tip and is larger than the other 23 percentage stars.
+- Family sync: projection excludes PIN/camera/album/karaoke/demo data; progress merge never loses a star or hint and keeps the first timestamp; first connection lets configured remote win over local defaults; both-side config changes become explicit conflicts; the real remote snapshot is persisted as the conflict base, using local applies the current edit, only the chosen day changes and local-only non-conflicting days survive; pending conflicts block sync so an advanced base cannot mask them; the pure engine re-reads local state after an await and reconciles a star earned during the push as pending; invalid local data stops before any remote read/write; metadata round-trips through `los24regalos:sync:v1` and is isolated per user; `inspectStoredAppState` refuses missing/corrupt/incomplete snapshots; `sb_secret_`/service-role keys are rejected; source contracts check local-scope sign-out, the revision RPC, the public env variables, the RLS policies and the `SECURITY INVOKER` migration.
 
 There is still no automated DOM or component test runner. UI behaviour is verified by type-check, build and review; adding a browser test tool would be a separate, deliberate dependency decision.
 
@@ -514,12 +540,15 @@ There is still no automated DOM or component test runner. UI behaviour is verifi
 |---------|--------|
 | `npm run build` | Type-check (`tsc -b`) and static bundle |
 | `npm run lint` | oxlint rules from the scaffold |
-| `npm test` | Domain, calendar, star, hint, PIN, config, storage, the twenty-four game-rule suites, day 7 recording helpers, album domain/store/adapter, direct-capture rules, day 25 release and special rules, special photo upsert, special cue resolution, ZIP writer, persistent-storage, accessibility helpers, reward/navigation rules and the UI source contracts |
+| `npm test` | Domain, calendar, star, hint, PIN, config, storage, the twenty-four game-rule suites, day 7 recording helpers, album domain/store/adapter, direct-capture rules, day 25 release and special rules, special photo upsert, special cue resolution, ZIP writer, persistent-storage, accessibility helpers, reward/navigation rules, family-sync projection/merge/metadata/exclusions/RPC and RLS source contracts, and the UI source contracts |
 | `npm run dev` | Manual mobile viewport check (not executed in this session) |
 | `npm run verify:pages` | Pages base path, built page and every declared catalog image under `/<repository>/` |
 
 ## Risks and deferred work
 
+- **Family sync remote verification:** the migration, sign-up disablement, single-account creation, GitHub Variables, two-device merge and conflict resolution still need an owner with Supabase dashboard credentials. No remote SQL, user creation, commit, push or deployment was performed here.
+- **Family sync trust model:** the publishable key is public and RLS limits each authenticated user to its own row. The PIN is local and is not a Supabase permission; anyone with the adult's Supabase session can sync that account, so the account password is the remote boundary.
+- **Family sync conflicts:** merge rules are tested in isolation. The real-device multi-tab/two-device timing, token refresh and offline-to-online transitions still need manual QA.
 - **No DOM/component tests:** the domain rules are covered; React interaction, focus restoration, live-region timing and real touch ergonomics are reviewed manually.
 - **Error recovery scope:** the boundary catches render-time failures in the React tree. It does not convert an event-handler exception, a storage failure or a browser-media failure into a recovered view; those paths already report their own messages.
 - **PIN recovery:** a forgotten PIN needs a storage reset that also erases progress. A recovery flow is future work.
@@ -535,7 +564,7 @@ There is still no automated DOM or component test runner. UI behaviour is verifi
 - **Karaoke playback drift:** synchronization reads `audio.currentTime` every 200 ms. Seeking or a suspended audio context can make the lyric jump; the fixed-clock fallback keeps the mission completable but is not sample-accurate. Real-device QA is pending.
 - **Game audio:** the published pack is wired for the explicit welcome, the common intro gate, gift-clue hint, in-game help, completion and gift, door, bells, calendar/mission/mystery music, the 24-star fanfare, day-1 dance countdown, music and order cues, day-2 memory reactions, day-6 difference reactions, day-7 countdown and six style locutions, day-11 step cues, day-24 crystal/memory cues and the six day 25 special cues. Day 18 and day 24 bells fall back to synthesized tones if a published key is unavailable. Seven published rows stay without a compatible event and are not invented. The private ZIP and its metadata are not published.
 - **Day 25 media:** the special uses the existing camera/recording parental switch and capture helpers. Real-device camera permission variants, gallery selection, track release, object-URL revocation, day 25 album writes and the envelope/memory layout are not exercised by a browser test runner; the checklist is in `docs/QA_CAMERA_CAPTURE.md` and `docs/QA_AUDIO.md`.
-- **Day 25 privacy:** the Trasto photo and the child gift photo stay in the device's IndexedDB. The album is a household boundary, not encryption; anyone with browser-storage access can read it. No upload or sync path exists.
+- **Day 25 privacy:** the Trasto photo and the child gift photo stay in the device's IndexedDB. The album is a household boundary, not encryption; anyone with browser-storage access can read it. No upload or sync path exists for these photos; the family sync only stores config and progress.
 - **Visual QA:** the second integration phase changed the mobile header, mission frame, star animation, maze, wooden tiles, bell positions, Copito figure and cipher layout. No browser, emulator or physical-device visual QA was executed; bell-ring alignment, header proportions, text fit at narrow widths, hold gestures and star animation timing remain pending.
 - **Bell-ring alignment:** the four stand positions are approximate percentages derived from the 1448×1086 artwork. They need a visual pass on the real image because no browser rendering was available here.
 - **Observation pause:** day 21 enforces the fifteen-second observation before rebuilding. Adults can accompany the child, but there is no skip control in this slice.
@@ -547,4 +576,4 @@ There is still no automated DOM or component test runner. UI behaviour is verifi
 
 ## Next step
 
-Phase P14 should execute `docs/QA_CAMERA_CAPTURE.md` and `docs/QA_AUDIO.md` on the family device, including the published-pack matrix and the day 25 camera/gallery/send checks. The 236 MP3 files are published by owner decision; closing the contractual review of the ElevenLabs provenance, the karaoke instrumental base authorization and the Trasto recording overlay remain open. Real-device camera/microphone/storage/audio QA and mobile visual QA remain separate deliberate phases. The parental panel, PIN gate, demo isolation, album boundary, capture surface, day 25 special, audio infrastructure and storage-error reporting stay stable. The earlier native-review blocker is not claimed as resolved.
+Phase P14 should execute `docs/QA_CAMERA_CAPTURE.md` and `docs/QA_AUDIO.md` on the family device, including the published-pack matrix and the day 25 camera/gallery/send checks. The 236 MP3 files are published by owner decision; closing the contractual review of the ElevenLabs provenance, the karaoke instrumental base authorization and the Trasto recording overlay remain open. Real-device camera/microphone/storage/audio QA and mobile visual QA remain separate deliberate phases. The parental panel, PIN gate, demo isolation, album boundary, capture surface, day 25 special, audio infrastructure and storage-error reporting stay stable. The optional family sync still needs the owner's manual Supabase migration, disabled sign-ups, single-account creation, GitHub Actions Variables and a real two-device merge/conflict check. The earlier native-review blocker is not claimed as resolved.
