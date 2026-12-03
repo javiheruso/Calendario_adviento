@@ -2,8 +2,8 @@
  * Local backup document for the real child snapshot.
  *
  * The document is built from the stored `los24regalos:v1` state, read through
- * the same validated loader as the app, so an adult can keep a private copy
- * before the first import/sync. It is a local file only: nothing here uploads,
+ * the same validated loader as the app, so an adult can keep an optional
+ * private copy. It is a local file only: nothing here uploads,
  * saves or mutates state. The parental PIN is already part of the local snapshot
  * as a salted PBKDF2 record (never plain text), so it is included for a
  * faithful, restorable backup and flagged explicitly.

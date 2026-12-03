@@ -20,6 +20,7 @@ import {
   createEmptySyncSnapshot,
   diffConfigDays,
   hashSyncSnapshot,
+  isSyncSnapshotSemanticallyEmpty,
   mergeSyncSnapshots,
   parseSyncSnapshot,
   projectSyncSnapshot,
@@ -53,6 +54,7 @@ import {
   SYNC_METADATA_KEY,
   clearConflict,
   createEmptySyncMetadata,
+  hasPendingSync,
   loadSyncMetadata,
   recordConfigChange,
   recordSyncSuccess,
@@ -375,6 +377,95 @@ test('the sync signature ignores the informational config timestamp', () => {
 
   const changed = projectSyncSnapshot(stateWithGift(5, FIRST), { 5: FIRST })
   assert.notEqual(hashSyncSnapshot(first), hashSyncSnapshot(changed))
+})
+
+test('defaults-only snapshots are semantically empty until real data exists', () => {
+  const empty = projectSyncSnapshot(createInitialState(), {})
+  const withHint = snapshotWithHint(5, 'Pista real')
+  const withStar = snapshotWithGift(5, FIRST)
+
+  assert.equal(isSyncSnapshotSemanticallyEmpty(empty), true)
+  assert.equal(isSyncSnapshotSemanticallyEmpty(withHint), false)
+  assert.equal(isSyncSnapshotSemanticallyEmpty(withStar), false)
+})
+
+test('pending local work survives a reload through sync metadata', () => {
+  const storage = new MemoryStorage()
+  const base = snapshotWithGift(1, FIRST)
+  const metadata = recordSyncSuccess(
+    createEmptySyncMetadata('user-a'),
+    2,
+    base,
+    REMOTE,
+  )
+
+  assert.equal(saveSyncMetadata(metadata, storage), true)
+
+  const loaded = loadSyncMetadata(storage)
+  const unchanged = projectSyncSnapshot(stateWithGift(1, FIRST), {})
+  const withNewStar = projectSyncSnapshot(stateWithGift(2, LATER), {})
+
+  assert.equal(hasPendingSync(loaded, unchanged), false)
+  assert.equal(hasPendingSync(loaded, withNewStar), true)
+})
+
+test('the family sync hook auto-pulls, auto-pushes and keeps pending work after reload', () => {
+  const hook = readFileSync(
+    resolve(PROJECT_ROOT, 'src/sync/useFamilySync.ts'),
+    'utf8',
+  )
+
+  assert.match(hook, /hasPendingSync/)
+  assert.match(hook, /requestFirstPushBackup/)
+  assert.match(hook, /beforeFirstPush: requestFirstPushBackup/)
+  assert.match(hook, /outcome\.kind === 'no-data'/)
+  assert.match(hook, /getSession\(\)/)
+  assert.match(hook, /onAuthStateChange/)
+  assert.match(hook, /addEventListener\('online'/)
+  assert.match(hook, /addEventListener\('focus'/)
+  assert.match(hook, /visibilitychange/)
+  assert.match(hook, /pageshow/)
+  assert.match(hook, /notifyConfigChange/)
+  assert.match(hook, /notifyProgressChange/)
+  assert.match(hook, /setDirty\(true\)\s+scheduleAutoSync\(\)/)
+  assert.match(hook, /getSession\(\)[\s\S]*?performSyncRef\.current\(\)/)
+  assert.match(
+    hook,
+    /onAuthStateChange[\s\S]*?performSyncRef\.current\(\)/,
+  )
+  assert.match(hook, /function handleOnline\(\)[\s\S]*?scheduleRef\.current\(\)/)
+  assert.doesNotMatch(hook, /importLocal|ready-to-import/)
+})
+
+test('the hook never exposes or resolves conflicts without a valid local snapshot', () => {
+  const hook = readFileSync(
+    resolve(PROJECT_ROOT, 'src/sync/useFamilySync.ts'),
+    'utf8',
+  )
+
+  assert.match(hook, /conflicts: localValid \? metadata\.conflicts : \[\]/)
+  assert.match(
+    hook,
+    /function resolveConflict[\s\S]*?localSnapshotStatusRef\.current\(\) !== 'valid'[\s\S]*?needs-recovery/,
+  )
+  assert.match(
+    hook,
+    /metadataRef\.current\.conflicts\.length > 0 &&[\s\S]*?localSnapshotStatusRef\.current\(\) !== 'valid'/,
+  )
+})
+
+test('demo and adult preview pause sync before any remote read or write', () => {
+  const app = readFileSync(resolve(PROJECT_ROOT, 'src/App.tsx'), 'utf8')
+  const hook = readFileSync(
+    resolve(PROJECT_ROOT, 'src/sync/useFamilySync.ts'),
+    'utf8',
+  )
+
+  assert.match(app, /const syncPaused = usingDemoProgress \|\| special25Preview/)
+  assert.match(app, /enabled: !syncPaused/)
+  assert.match(app, /if \(usingDemoProgress\)/)
+  assert.match(hook, /if \(!enabledRef\.current\)/)
+  assert.match(hook, /!isCurrentSession\(userId, epoch\) \|\| !enabledRef\.current/)
 })
 
 test('parseSyncSnapshot rejects unknown, incomplete or malformed snapshots', () => {

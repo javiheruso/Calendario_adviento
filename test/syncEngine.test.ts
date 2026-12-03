@@ -76,7 +76,6 @@ test('a local star added during the remote read is re-read and pushed', async ()
   const remote = createEmptySyncSnapshot()
 
   const outcome = await runSyncAttempt({
-    mode: 'auto',
     transport: transport({
       readRemote: async () => {
         // Simulate the child earning a star while the fetch is in flight.
@@ -109,7 +108,6 @@ test('a local star added while the push is in flight is reconciled and stays pen
   const remote = createEmptySyncSnapshot()
 
   const outcome = await runSyncAttempt({
-    mode: 'auto',
     transport: transport({
       readRemote: async () => ({ revision: 1, snapshot: remote }),
       applyRemote: async (expectedRevision, snapshot) => {
@@ -153,7 +151,6 @@ test('an invalid local snapshot stops before reading or writing the remote', asy
   let localApplyCalls = 0
 
   const outcome = await runSyncAttempt({
-    mode: 'auto',
     transport: transport({
       readRemote: async () => {
         readCalls += 1
@@ -182,12 +179,61 @@ test('an invalid local snapshot stops before reading or writing the remote', asy
   assert.equal(remoteSnapshot.days[5].hidingSpot, 'Caja remota')
 })
 
-test('missing local data in import mode does not upload defaults', async () => {
+test('persisted conflicts with a missing local snapshot never merge or push remote data', async () => {
+  const remoteState: AppState = {
+    ...createInitialState(),
+    config: updateDaySettings(createInitialState().config, 7, {
+      hints: { main: 'Remota 7', location: 'Ayuda remota 7' },
+      hidingSpot: 'Caja remota 7',
+    }),
+  }
+  const remoteSnapshot = projectSyncSnapshot(remoteState, {})
   let readCalls = 0
   let applyCalls = 0
+  let localApplyCalls = 0
+
+  // The boolean represents persisted metadata.conflicts (for example day 5)
+  // detected earlier against a valid local snapshot that no longer exists.
+  const outcome = await runSyncAttempt({
+    transport: transport({
+      readRemote: async () => {
+        readCalls += 1
+        return { revision: 9, snapshot: remoteSnapshot }
+      },
+      applyRemote: async (expectedRevision, snapshot) => {
+        applyCalls += 1
+        return { revision: expectedRevision + 1, snapshot }
+      },
+    }),
+    getLocalStatus: () => 'missing',
+    getCurrentLocal: () => createEmptySyncSnapshot(),
+    getBaseSnapshot: () => remoteSnapshot,
+    hasPendingConflicts: () => true,
+    applyLocal: () => {
+      localApplyCalls += 1
+      return true
+    },
+  })
+
+  assert.equal(outcome.kind, 'local-invalid')
+  assert.equal(
+    outcome.kind === 'local-invalid' && outcome.localStatus,
+    'missing',
+  )
+  assert.equal(readCalls, 0)
+  assert.equal(applyCalls, 0)
+  assert.equal(localApplyCalls, 0)
+  // Non-conflicting remote configuration stays untouched until recovery.
+  assert.equal(remoteSnapshot.days[7].hints.main, 'Remota 7')
+  assert.equal(remoteSnapshot.days[7].hidingSpot, 'Caja remota 7')
+})
+
+test('missing local data and an empty cloud stay empty without writes', async () => {
+  let readCalls = 0
+  let applyCalls = 0
+  let localApplyCalls = 0
 
   const outcome = await runSyncAttempt({
-    mode: 'import',
     transport: transport({
       readRemote: async () => {
         readCalls += 1
@@ -201,17 +247,160 @@ test('missing local data in import mode does not upload defaults', async () => {
     getLocalStatus: () => 'missing',
     getCurrentLocal: () => createEmptySyncSnapshot(),
     getBaseSnapshot: () => null,
+    applyLocal: () => {
+      localApplyCalls += 1
+      return true
+    },
+  })
+
+  assert.equal(outcome.kind, 'no-data')
+  assert.equal(readCalls, 1)
+  assert.equal(applyCalls, 0)
+  assert.equal(localApplyCalls, 0)
+})
+
+test('a new device with missing local data pulls a non-empty remote automatically', async () => {
+  let local: SyncSnapshot | null = null
+  const remoteSnapshot = localSnapshot(remoteStateWithConfiguredDay())
+  let pushCalls = 0
+
+  const outcome = await runSyncAttempt({
+    transport: transport({
+      readRemote: async () => ({ revision: 4, snapshot: remoteSnapshot }),
+      applyRemote: async (expectedRevision, snapshot) => {
+        pushCalls += 1
+        return { revision: expectedRevision + 1, snapshot }
+      },
+    }),
+    getLocalStatus: () => (local === null ? 'missing' : 'valid'),
+    getCurrentLocal: () => local ?? createEmptySyncSnapshot(),
+    getBaseSnapshot: () => null,
+    applyLocal: (snapshot) => {
+      local = snapshot
+      return true
+    },
+  })
+
+  assert.equal(outcome.kind, 'synced')
+  assert.equal(pushCalls, 0)
+  assert.equal(
+    outcome.kind === 'synced' ? outcome.snapshot.days[5].hints.main : null,
+    'Pista remota',
+  )
+  assert.equal(
+    outcome.kind === 'synced' ? outcome.snapshot.days[5].hidingSpot : null,
+    'Caja remota',
+  )
+})
+
+test('an empty remote row does not seed defaults into a new device', async () => {
+  let localApplyCalls = 0
+
+  const outcome = await runSyncAttempt({
+    transport: transport({
+      readRemote: async () => ({
+        revision: 2,
+        snapshot: createEmptySyncSnapshot(),
+      }),
+      applyRemote: async (expectedRevision, snapshot) => ({
+        revision: expectedRevision + 1,
+        snapshot,
+      }),
+    }),
+    getLocalStatus: () => 'missing',
+    getCurrentLocal: () => createEmptySyncSnapshot(),
+    getBaseSnapshot: () => null,
+    applyLocal: () => {
+      localApplyCalls += 1
+      return true
+    },
+  })
+
+  assert.equal(outcome.kind, 'no-data')
+  assert.equal(localApplyCalls, 0)
+})
+
+test('an empty cloud plus non-empty local pushes automatically after the optional backup', async () => {
+  const local = localSnapshot(stateWithGift(4, FIRST))
+  const calls: string[] = []
+
+  const outcome = await runSyncAttempt({
+    transport: transport({
+      readRemote: async () => null,
+      applyRemote: async (expectedRevision, snapshot) => {
+        calls.push('push')
+        return { revision: expectedRevision + 1, snapshot }
+      },
+    }),
+    getLocalStatus: () => 'valid',
+    getCurrentLocal: () => local,
+    getBaseSnapshot: () => null,
+    beforeFirstPush: () => {
+      calls.push('backup')
+      // A blocked download must never stop the first push.
+      throw new Error('download-blocked')
+    },
     applyLocal: () => true,
   })
 
-  assert.equal(outcome.kind, 'local-invalid')
-  assert.equal(readCalls, 0)
+  assert.equal(outcome.kind, 'synced')
+  assert.deepEqual(calls, ['backup', 'push'])
+  assert.equal(outcome.kind === 'synced' && outcome.pending, false)
+})
+
+test('an empty cloud plus defaults-only local stays empty without pushing', async () => {
+  let applyCalls = 0
+  let backupCalls = 0
+
+  const outcome = await runSyncAttempt({
+    transport: transport({
+      readRemote: async () => null,
+      applyRemote: async (expectedRevision, snapshot) => {
+        applyCalls += 1
+        return { revision: expectedRevision + 1, snapshot }
+      },
+    }),
+    getLocalStatus: () => 'valid',
+    getCurrentLocal: () => localSnapshot(createInitialState()),
+    getBaseSnapshot: () => null,
+    beforeFirstPush: () => {
+      backupCalls += 1
+    },
+    applyLocal: () => true,
+  })
+
+  assert.equal(outcome.kind, 'no-data')
   assert.equal(applyCalls, 0)
+  assert.equal(backupCalls, 0)
+})
+
+test('an existing remote never triggers the first-push backup', async () => {
+  let backupCalls = 0
+  const remoteSnapshot = localSnapshot(remoteStateWithConfiguredDay())
+
+  const outcome = await runSyncAttempt({
+    transport: transport({
+      readRemote: async () => ({ revision: 3, snapshot: remoteSnapshot }),
+      applyRemote: async (expectedRevision, snapshot) => ({
+        revision: expectedRevision + 1,
+        snapshot,
+      }),
+    }),
+    getLocalStatus: () => 'valid',
+    getCurrentLocal: () => localSnapshot(createInitialState()),
+    getBaseSnapshot: () => null,
+    beforeFirstPush: () => {
+      backupCalls += 1
+    },
+    applyLocal: () => true,
+  })
+
+  assert.equal(outcome.kind, 'synced')
+  assert.equal(backupCalls, 0)
 })
 
 test('a revision conflict is reported for a caller retry', async () => {
   const outcome = await runSyncAttempt({
-    mode: 'auto',
     transport: transport({
       readRemote: async () => ({
         revision: 3,
@@ -228,48 +417,6 @@ test('a revision conflict is reported for a caller retry', async () => {
   })
 
   assert.equal(outcome.kind, 'revision-conflict')
-})
-
-test('an empty remote does not upload until the explicit import attempt', async () => {
-  let applyCalls = 0
-  const local = localSnapshot(stateWithGift(4, FIRST))
-
-  const auto = await runSyncAttempt({
-    mode: 'auto',
-    transport: transport({
-      readRemote: async () => null,
-      applyRemote: async () => {
-        applyCalls += 1
-        return { revision: 1, snapshot: local }
-      },
-    }),
-    getLocalStatus: () => 'valid',
-    getCurrentLocal: () => local,
-    getBaseSnapshot: () => null,
-    applyLocal: () => true,
-  })
-
-  assert.equal(auto.kind, 'remote-missing')
-  assert.equal(applyCalls, 0)
-
-  const imported = await runSyncAttempt({
-    mode: 'import',
-    transport: transport({
-      readRemote: async () => null,
-      applyRemote: async (expectedRevision, snapshot) => {
-        applyCalls += 1
-        return { revision: expectedRevision + 1, snapshot }
-      },
-    }),
-    getLocalStatus: () => 'valid',
-    getCurrentLocal: () => local,
-    getBaseSnapshot: () => null,
-    applyLocal: () => true,
-  })
-
-  assert.equal(imported.kind, 'synced')
-  assert.equal(applyCalls, 1)
-  assert.equal(imported.kind === 'synced' && imported.pending, false)
 })
 
 test('first-connection conflict resolution keeps local-only days and blocks pending conflicts', async () => {
@@ -298,7 +445,6 @@ test('first-connection conflict resolution keeps local-only days and blocks pend
   let pushCalls = 0
 
   const outcome = await runSyncAttempt({
-    mode: 'auto',
     transport: transport({
       readRemote: async () => ({ revision: 9, snapshot: remoteSnapshot }),
       applyRemote: async (expectedRevision, snapshot) => {
@@ -343,7 +489,6 @@ test('first-connection conflict resolution keeps local-only days and blocks pend
 
   let readCalls = 0
   const blocked = await runSyncAttempt({
-    mode: 'auto',
     transport: transport({
       readRemote: async () => {
         readCalls += 1

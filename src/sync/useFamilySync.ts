@@ -15,8 +15,10 @@ import { useEffect, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import {
   conflictResolutionBase,
+  isSyncSnapshotSemanticallyEmpty,
   projectSyncSnapshot,
   resolveSyncConflictDay,
+  syncSnapshotSignature,
   toSyncDayConfig,
   type SyncSnapshot,
 } from '../domain/sync'
@@ -28,6 +30,7 @@ import { inspectStoredAppState, loadAppState, type StoredAppStateStatus } from '
 import {
   clearConflict,
   createEmptySyncMetadata,
+  hasPendingSync,
   loadSyncMetadata,
   recordConfigChange,
   recordSyncConflicts,
@@ -53,14 +56,14 @@ export type FamilySyncStatus =
   | 'syncing'
   | 'error'
   | 'conflict'
-  | 'ready-to-import'
   | 'needs-recovery'
   | 'dirty'
+  | 'no-data'
 
 export type ConflictChoice = 'local' | 'remote'
 
 /**
- * Outcome of the explicit local-backup download. `ok: true` means the browser
+ * Outcome of the optional local-backup download. `ok: true` means the browser
  * was asked to download the file; it is not a claim that the file finished
  * saving. `local-invalid` means there is no valid stored snapshot to copy, so
  * the app refuses to export in-memory defaults as if they were real data.
@@ -83,14 +86,12 @@ export interface FamilySyncApi {
   readonly busy: boolean
   readonly error: string | null
   readonly online: boolean
-  readonly remoteMissing: boolean
-  readonly canImportLocal: boolean
+  readonly lastSyncedAt: string | null
   readonly conflicts: readonly StoredSyncConflict[]
   exportBackup(): BackupExportResult
   signIn(email: string, password: string): Promise<void>
   signOut(): Promise<void>
   syncNow(): Promise<void>
-  importLocal(): Promise<void>
   recoverFromRemote(): Promise<void>
   resolveConflict(day: MissionDay, choice: ConflictChoice): void
   notifyConfigChange(days: readonly MissionDay[], nextConfig: AppConfig): void
@@ -126,7 +127,20 @@ export function useFamilySync(options: UseFamilySyncOptions): FamilySyncApi {
   const [remoteClient] = useState<FamilySyncClient | null>(() =>
     client ? createFamilySyncClient(client) : null,
   )
-  const [metadata, setMetadata] = useState<SyncMetadata>(loadSyncMetadata)
+  const [initial] = useState(() => {
+    const initialMetadata = loadSyncMetadata()
+    const snapshot = projectSyncSnapshot(
+      options.getState(),
+      initialMetadata.configUpdatedAt,
+    )
+    const pending =
+      options.localSnapshotStatus() === 'valid' &&
+      !isSyncSnapshotSemanticallyEmpty(snapshot) &&
+      hasPendingSync(initialMetadata, snapshot)
+
+    return { metadata: initialMetadata, pending }
+  })
+  const [metadata, setMetadata] = useState<SyncMetadata>(initial.metadata)
   const [session, setSession] = useState<Session | null>(null)
   const [status, setStatus] = useState<FamilySyncStatus>(() =>
     client ? 'initializing' : 'not-configured',
@@ -136,11 +150,10 @@ export function useFamilySync(options: UseFamilySyncOptions): FamilySyncApi {
   const [online, setOnline] = useState(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine,
   )
-  const [remoteMissing, setRemoteMissing] = useState(false)
   const [localValid, setLocalValid] = useState(
     () => options.localSnapshotStatus() === 'valid',
   )
-  const [dirty, setDirty] = useState(false)
+  const [dirty, setDirty] = useState(initial.pending)
 
   const metadataRef = useRef(metadata)
   const sessionRef = useRef(session)
@@ -152,9 +165,7 @@ export function useFamilySync(options: UseFamilySyncOptions): FamilySyncApi {
   const busyRef = useRef(false)
   const sessionEpochRef = useRef(0)
   const timerRef = useRef<number | null>(null)
-  const performSyncRef = useRef<
-    (mode: 'auto' | 'manual' | 'import') => Promise<void>
-  >(async () => {})
+  const performSyncRef = useRef<() => Promise<void>>(async () => {})
   const scheduleRef = useRef<() => void>(() => {})
 
   useEffect(() => {
@@ -179,6 +190,27 @@ export function useFamilySync(options: UseFamilySyncOptions): FamilySyncApi {
     return projectSyncSnapshot(
       getStateRef.current(),
       metadataRef.current.configUpdatedAt,
+    )
+  }
+
+  /**
+   * Pending work is derived from the persisted base snapshot and the current
+   * local snapshot, so unsynced changes survive a reload without an in-memory
+   * flag. Defaults-only snapshots are never considered pending.
+   */
+  function hasPendingLocalWork(source: SyncMetadata = metadataRef.current): boolean {
+    if (localSnapshotStatusRef.current() !== 'valid') {
+      return false
+    }
+
+    const snapshot = projectSyncSnapshot(
+      getStateRef.current(),
+      source.configUpdatedAt,
+    )
+
+    return (
+      !isSyncSnapshotSemanticallyEmpty(snapshot) &&
+      hasPendingSync(source, snapshot)
     )
   }
 
@@ -208,9 +240,8 @@ export function useFamilySync(options: UseFamilySyncOptions): FamilySyncApi {
       return
     }
 
-    setRemoteMissing(false)
-    setDirty(false)
     setLocalValid(localSnapshotStatusRef.current() === 'valid')
+    setDirty(hasPendingLocalWork(next))
   }
 
   function clearLocalSession(): void {
@@ -218,7 +249,6 @@ export function useFamilySync(options: UseFamilySyncOptions): FamilySyncApi {
     sessionRef.current = null
     setSession(null)
     setStatus('signed-out')
-    setRemoteMissing(false)
     setDirty(false)
 
     if (!commitMetadata(createEmptySyncMetadata(null))) {
@@ -241,7 +271,12 @@ export function useFamilySync(options: UseFamilySyncOptions): FamilySyncApi {
     }
 
     if (metadataRef.current.conflicts.length > 0) {
-      setStatus('conflict')
+      if (localSnapshotStatusRef.current() !== 'valid') {
+        setLocalValid(false)
+        setStatus('needs-recovery')
+      } else {
+        setStatus('conflict')
+      }
       return
     }
 
@@ -253,13 +288,34 @@ export function useFamilySync(options: UseFamilySyncOptions): FamilySyncApi {
     cancelAutoSync()
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null
-      void performSyncRef.current('auto')
+      void performSyncRef.current()
     }, AUTO_SYNC_DEBOUNCE_MS)
   }
 
-  async function performSync(
-    mode: 'auto' | 'manual' | 'import',
-  ): Promise<void> {
+  /**
+   * Requests the optional local backup once before the first push. The caller
+   * (the pure engine) treats this as best effort: a blocked download never
+   * stops the upload.
+   */
+  function requestFirstPushBackup(): void {
+    if (metadataRef.current.firstPushBackupAt !== null) {
+      return
+    }
+
+    // Ignore the export result on purpose: success, a blocked download and a
+    // missing browser API all allow the first push to continue.
+    exportBackup()
+
+    const next: SyncMetadata = {
+      ...metadataRef.current,
+      firstPushBackupAt: nowIso(),
+    }
+    metadataRef.current = next
+    setMetadata(next)
+    saveSyncMetadata(next)
+  }
+
+  async function performSync(): Promise<void> {
     if (!remoteClient) {
       setStatus('not-configured')
       return
@@ -274,12 +330,26 @@ export function useFamilySync(options: UseFamilySyncOptions): FamilySyncApi {
       return
     }
 
+    if (
+      metadataRef.current.conflicts.length > 0 &&
+      localSnapshotStatusRef.current() !== 'valid'
+    ) {
+      // Conflicts were detected against a valid local snapshot. A missing or
+      // corrupt snapshot must never be resolved with defaults.
+      setLocalValid(false)
+      setError(LOCAL_INVALID_ERROR)
+      setDirty(false)
+      setStatus('needs-recovery')
+      return
+    }
+
     if (!onlineRef.current) {
       setStatus('offline')
       return
     }
 
     if (metadataRef.current.conflicts.length > 0) {
+      setLocalValid(true)
       setStatus('conflict')
       return
     }
@@ -299,19 +369,18 @@ export function useFamilySync(options: UseFamilySyncOptions): FamilySyncApi {
     try {
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const outcome = await runSyncAttempt({
-          mode,
           transport: {
             readRemote: async () => {
               const remote = await remoteClient.readRemote(userId)
 
-              if (!isCurrentSession(userId, epoch)) {
+              if (!isCurrentSession(userId, epoch) || !enabledRef.current) {
                 throw new SyncAbortedError()
               }
 
               return remote
             },
             applyRemote: async (expectedRevision, snapshot) => {
-              if (!isCurrentSession(userId, epoch)) {
+              if (!isCurrentSession(userId, epoch) || !enabledRef.current) {
                 throw new SyncAbortedError()
               }
 
@@ -320,7 +389,7 @@ export function useFamilySync(options: UseFamilySyncOptions): FamilySyncApi {
                 snapshot,
               )
 
-              if (!isCurrentSession(userId, epoch)) {
+              if (!isCurrentSession(userId, epoch) || !enabledRef.current) {
                 throw new SyncAbortedError()
               }
 
@@ -332,8 +401,9 @@ export function useFamilySync(options: UseFamilySyncOptions): FamilySyncApi {
           getBaseSnapshot: () => metadataRef.current.baseSnapshot,
           hasPendingConflicts: () =>
             metadataRef.current.conflicts.length > 0,
+          beforeFirstPush: requestFirstPushBackup,
           applyLocal: (snapshot) => {
-            if (!isCurrentSession(userId, epoch)) {
+            if (!isCurrentSession(userId, epoch) || !enabledRef.current) {
               return false
             }
 
@@ -347,21 +417,24 @@ export function useFamilySync(options: UseFamilySyncOptions): FamilySyncApi {
 
         if (outcome.kind === 'local-invalid') {
           setLocalValid(false)
-          setRemoteMissing(false)
           setError(LOCAL_INVALID_ERROR)
+          setDirty(false)
           setStatus('needs-recovery')
           return
         }
 
         if (outcome.kind === 'conflicts-pending') {
+          setLocalValid(true)
           setStatus('conflict')
           return
         }
 
-        if (outcome.kind === 'remote-missing') {
-          setLocalValid(true)
-          setRemoteMissing(true)
-          setStatus('ready-to-import')
+        if (outcome.kind === 'no-data') {
+          // Empty cloud plus defaults or a missing local copy: stay quiet and
+          // wait for a real local change instead of creating a row or looping.
+          setLocalValid(outcome.localStatus === 'valid')
+          setDirty(false)
+          setStatus('no-data')
           return
         }
 
@@ -396,9 +469,8 @@ export function useFamilySync(options: UseFamilySyncOptions): FamilySyncApi {
             return
           }
 
-          setRemoteMissing(false)
-          setLocalValid(true)
           setDirty(true)
+          setLocalValid(true)
           setStatus('conflict')
           return
         }
@@ -431,14 +503,21 @@ export function useFamilySync(options: UseFamilySyncOptions): FamilySyncApi {
               configUpdatedAt: priorMetadata.configUpdatedAt,
             }
           : syncedMetadata
+        const alreadyCurrent =
+          !outcome.pending &&
+          priorMetadata.lastSyncedRevision === outcome.remote.revision &&
+          priorMetadata.baseSnapshot !== null &&
+          syncSnapshotSignature(priorMetadata.baseSnapshot) ===
+            syncSnapshotSignature(outcome.remote.snapshot)
 
-        if (!commitMetadata(nextMetadata)) {
+        // A focus/online event on an unchanged device must not rewrite the
+        // same metadata again.
+        if (!alreadyCurrent && !commitMetadata(nextMetadata)) {
           setError(METADATA_SAVE_ERROR)
           setStatus('error')
           return
         }
 
-        setRemoteMissing(false)
         setLocalValid(true)
 
         if (outcome.pending) {
@@ -583,11 +662,7 @@ export function useFamilySync(options: UseFamilySyncOptions): FamilySyncApi {
   }
 
   async function syncNow(): Promise<void> {
-    await performSync('manual')
-  }
-
-  async function importLocal(): Promise<void> {
-    await performSync('import')
+    await performSync()
   }
 
   async function recoverFromRemote(): Promise<void> {
@@ -607,7 +682,7 @@ export function useFamilySync(options: UseFamilySyncOptions): FamilySyncApi {
     // Recovery replaces an invalid local copy. If the local snapshot is valid,
     // use the normal merge path so a local star is never overwritten.
     if (localSnapshotStatusRef.current() === 'valid') {
-      await performSync('manual')
+      await performSync()
       return
     }
 
@@ -622,20 +697,15 @@ export function useFamilySync(options: UseFamilySyncOptions): FamilySyncApi {
     try {
       const remote = await remoteClient.readRemote(userId)
 
-      if (!isCurrentSession(userId, epoch)) {
+      if (!isCurrentSession(userId, epoch) || !enabledRef.current) {
         return
       }
 
-      if (!remote) {
-        setRemoteMissing(true)
+      if (!remote || isSyncSnapshotSemanticallyEmpty(remote.snapshot)) {
         setError(
           'La nube no tiene datos para esta cuenta. No hay nada que recuperar; vuelve a configurar la copia local.',
         )
         setStatus('needs-recovery')
-        return
-      }
-
-      if (!isCurrentSession(userId, epoch)) {
         return
       }
 
@@ -658,9 +728,8 @@ export function useFamilySync(options: UseFamilySyncOptions): FamilySyncApi {
         return
       }
 
-      setRemoteMissing(false)
-      setLocalValid(true)
       setDirty(false)
+      setLocalValid(true)
       setStatus('synced')
     } catch (recoveryError) {
       if (recoveryError instanceof SyncAbortedError) {
@@ -686,6 +755,16 @@ export function useFamilySync(options: UseFamilySyncOptions): FamilySyncApi {
 
   function resolveConflict(day: MissionDay, choice: ConflictChoice): void {
     if (!enabledRef.current) {
+      return
+    }
+
+    if (localSnapshotStatusRef.current() !== 'valid') {
+      // Conflicts were detected against a valid local snapshot. Resolving them
+      // from missing/default state could delete non-conflicting remote config.
+      setLocalValid(false)
+      setError(LOCAL_INVALID_ERROR)
+      setDirty(false)
+      setStatus('needs-recovery')
       return
     }
 
@@ -758,7 +837,7 @@ export function useFamilySync(options: UseFamilySyncOptions): FamilySyncApi {
     if (busyRef.current) {
       scheduleAutoSync()
     } else {
-      void performSyncRef.current('manual')
+      void performSyncRef.current()
     }
   }
 
@@ -786,7 +865,7 @@ export function useFamilySync(options: UseFamilySyncOptions): FamilySyncApi {
 
         if (nextSession) {
           ensureMetadataUser(nextSession.user.id)
-          void performSyncRef.current('auto')
+          void performSyncRef.current()
         } else {
           setStatus('signed-out')
         }
@@ -804,7 +883,7 @@ export function useFamilySync(options: UseFamilySyncOptions): FamilySyncApi {
       if (nextSession) {
         setError(null)
         ensureMetadataUser(nextSession.user.id)
-        void performSyncRef.current('auto')
+        void performSyncRef.current()
       } else {
         clearLocalSession()
       }
@@ -891,14 +970,12 @@ export function useFamilySync(options: UseFamilySyncOptions): FamilySyncApi {
     busy,
     error,
     online,
-    remoteMissing,
-    canImportLocal: remoteMissing && localValid && Boolean(session),
-    conflicts: metadata.conflicts,
+    lastSyncedAt: metadata.lastSyncedAt,
+    conflicts: localValid ? metadata.conflicts : [],
     exportBackup,
     signIn,
     signOut,
     syncNow,
-    importLocal,
     recoverFromRemote,
     resolveConflict,
     notifyConfigChange,

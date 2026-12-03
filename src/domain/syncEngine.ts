@@ -7,14 +7,19 @@
  * and prove that no progress is lost.
  *
  * Guarantees:
- * - a local snapshot is considered only when it is valid; invalid local state
- *   stops the attempt before any remote read or write;
+ * - a corrupt or unknown local snapshot stops the attempt before any remote
+ *   read or write;
+ * - a missing local snapshot is allowed to pull a non-empty remote row, but it
+ *   never seeds defaults when the remote is empty too;
+ * - a non-empty local snapshot pushes automatically into an empty cloud. The
+ *   optional first-push backup is best effort and can never block the upload;
  * - the local snapshot is re-read *after* every await, so a star or config edit
  *   made during the request is included;
  * - a change made while the push is in flight is reconciled against the pushed
  *   snapshot and reported as `pending`, so the caller keeps the dirty flag.
  */
 import {
+  isSyncSnapshotSemanticallyEmpty,
   mergeSyncSnapshots,
   reconcileAfterSyncPush,
   syncSnapshotSignature,
@@ -25,7 +30,6 @@ import {
 import { isRevisionConflictError } from './syncRpc'
 
 export type SyncLocalStatus = 'valid' | 'missing' | 'invalid'
-export type SyncAttemptMode = 'auto' | 'manual' | 'import'
 
 export interface SyncRemoteRecord {
   readonly revision: number
@@ -41,7 +45,6 @@ export interface SyncAttemptTransport {
 }
 
 export interface SyncAttemptInput {
-  readonly mode: SyncAttemptMode
   readonly transport: SyncAttemptTransport
   readonly getLocalStatus: () => SyncLocalStatus
   readonly getCurrentLocal: () => SyncSnapshot
@@ -49,6 +52,11 @@ export interface SyncAttemptInput {
   readonly applyLocal: (snapshot: SyncSnapshot) => boolean
   /** True while an adult has not resolved a previously detected conflict. */
   readonly hasPendingConflicts?: () => boolean
+  /**
+   * Best-effort local backup attempt before the very first push. The engine
+   * swallows any failure, so a blocked download can never block the upload.
+   */
+  readonly beforeFirstPush?: () => void
 }
 
 export type SyncAttemptOutcome =
@@ -57,7 +65,10 @@ export type SyncAttemptOutcome =
       readonly localStatus: Exclude<SyncLocalStatus, 'valid'>
     }
   | { readonly kind: 'conflicts-pending' }
-  | { readonly kind: 'remote-missing'; readonly local: SyncSnapshot }
+  | {
+      readonly kind: 'no-data'
+      readonly localStatus: 'valid' | 'missing'
+    }
   | { readonly kind: 'local-persist-failed' }
   | {
       readonly kind: 'conflict'
@@ -102,34 +113,54 @@ export async function runSyncAttempt(
 ): Promise<SyncAttemptOutcome> {
   const initialStatus = input.getLocalStatus()
 
-  if (initialStatus !== 'valid') {
-    // No remote read and no defaults: an invalid local snapshot needs an
-    // explicit adult recovery/import action. The remote row is never touched.
-    return { kind: 'local-invalid', localStatus: initialStatus }
+  if (initialStatus === 'invalid') {
+    // A corrupt/unknown snapshot needs an explicit adult recovery action. The
+    // remote row is never read or modified from this state.
+    return { kind: 'local-invalid', localStatus: 'invalid' }
   }
 
   if (input.hasPendingConflicts?.()) {
+    if (initialStatus !== 'valid') {
+      // Persisted conflicts were detected against a valid local snapshot. If
+      // that snapshot is now missing, resolving against the in-memory defaults
+      // could erase non-conflicting remote configuration. Validity wins over
+      // conflicts: only the explicit adult recovery path may continue.
+      return { kind: 'local-invalid', localStatus: initialStatus }
+    }
+
     // Do not advance the base or push while an adult has unresolved days.
     // Otherwise the next merge could mask those pending conflicts.
     return { kind: 'conflicts-pending' }
   }
 
   const remote = await input.transport.readRemote()
+  const afterReadStatus = input.getLocalStatus()
+
+  if (afterReadStatus === 'invalid') {
+    return { kind: 'local-invalid', localStatus: 'invalid' }
+  }
 
   if (!remote) {
-    if (input.mode !== 'import') {
-      return { kind: 'remote-missing', local: input.getCurrentLocal() }
+    if (afterReadStatus === 'missing') {
+      // No local data and no remote row: a clean empty state. Never seed the
+      // cloud with defaults from a device that has not created real data.
+      return { kind: 'no-data', localStatus: 'missing' }
     }
 
     const local = input.getCurrentLocal()
-    const currentStatus = input.getLocalStatus()
 
-    if (currentStatus !== 'valid') {
-      return { kind: 'local-invalid', localStatus: currentStatus }
+    if (isSyncSnapshotSemanticallyEmpty(local)) {
+      // Defaults alone are not worth a remote row. Wait for a real change.
+      return { kind: 'no-data', localStatus: 'valid' }
     }
 
-    if (!input.applyLocal(local)) {
-      return { kind: 'local-persist-failed' }
+    if (input.beforeFirstPush) {
+      try {
+        input.beforeFirstPush()
+      } catch {
+        // The backup is optional; a blocked or failed download must never
+        // prevent the first push.
+      }
     }
 
     let pushed: SyncRemoteRecord
@@ -145,6 +176,27 @@ export async function runSyncAttempt(
     }
 
     return finishAfterPush(input, pushed)
+  }
+
+  if (afterReadStatus === 'missing') {
+    if (isSyncSnapshotSemanticallyEmpty(remote.snapshot)) {
+      // The remote row exists but only holds defaults: keep the device empty
+      // instead of writing defaults that were never real family data.
+      return { kind: 'no-data', localStatus: 'missing' }
+    }
+
+    // A new device recovers the remote snapshot automatically; no manual
+    // import step is required.
+    if (!input.applyLocal(remote.snapshot)) {
+      return { kind: 'local-persist-failed' }
+    }
+
+    return {
+      kind: 'synced',
+      snapshot: remote.snapshot,
+      remote,
+      pending: false,
+    }
   }
 
   // Re-read after the await: a local star or config edit may have happened

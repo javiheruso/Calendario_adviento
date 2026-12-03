@@ -244,14 +244,12 @@ export function AdultPanel({
         busy={familySync.busy}
         error={familySync.error}
         online={familySync.online}
-        remoteMissing={familySync.remoteMissing}
-        canImportLocal={familySync.canImportLocal}
+        lastSyncedAt={familySync.lastSyncedAt}
         conflicts={familySync.conflicts}
         onSignIn={familySync.signIn}
         onSignOut={familySync.signOut}
         onSyncNow={familySync.syncNow}
         onExportBackup={familySync.exportBackup}
-        onImportLocal={familySync.importLocal}
         onRecoverFromRemote={familySync.recoverFromRemote}
         onResolveConflict={familySync.resolveConflict}
       />

@@ -246,6 +246,34 @@ export function isSyncDayConfigured(day: SyncDayConfig): boolean {
   )
 }
 
+/**
+ * True when the snapshot carries no real family data: every day keeps its
+ * default configuration and every progress timestamp is null. Such a snapshot
+ * must never create a remote row or replace a configured remote day.
+ */
+export function isSyncSnapshotSemanticallyEmpty(
+  snapshot: SyncSnapshot,
+): boolean {
+  for (const day of MISSION_DAYS) {
+    if (isSyncDayConfigured(snapshot.days[day])) {
+      return false
+    }
+
+    const progress = snapshot.progress[day]
+
+    if (
+      progress.missionCompletedAt !== null ||
+      progress.giftFoundAt !== null ||
+      progress.hintRevealedAt !== null ||
+      progress.locationHintRevealedAt !== null
+    ) {
+      return false
+    }
+  }
+
+  return true
+}
+
 /** Signature used for conflict detection; it ignores the informational timestamp. */
 export function configSignature(day: SyncDayConfig): string {
   return JSON.stringify([

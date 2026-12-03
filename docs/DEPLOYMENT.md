@@ -53,23 +53,24 @@ migration, security checks and rollback are in [`FAMILY_SYNC.md`](./FAMILY_SYNC.
 Use the real family account from the deployed HTTPS URL, never a test account or
 values written into the repository.
 
-1. **Source device:** open the family panel and download the JSON local backup.
-   Verify the file in the download folder before signing in. Sign in, wait for
-   **Nube vacía**, enable the import through the backup check and import once.
-   Confirm **Sincronizado**.
-2. **Second device:** sign in with the same account. The app pulls and merges;
-   do not import. Confirm the configured hints and stars are present.
+1. **Source device:** open the family panel and sign in. With real local data and
+   an empty cloud, the app requests the optional JSON backup and creates the row
+   automatically. Confirm **Sincronizado**; there is no import button to press.
+2. **Second device:** sign in with the same account. The app pulls, stores and
+   merges automatically; do not recover or import manually. Confirm the
+   configured hints and stars are present and the UI updates without a reload.
 3. **Offline/reconnect:** change a hint or earn a star with the network off,
-   confirm **Sin conexión** keeps it, reconnect and wait for **Sincronizado**.
+   confirm **Sin conexión** keeps it across a reload, reconnect and wait for
+   **Sincronizado**.
 4. **Conflict:** change the same day differently on both devices, reconnect and
    resolve it explicitly with **Usar local** / **Usar remoto**.
 5. **Pending:** the `anon`/RLS two-account check needs a second Supabase account
    and dashboard access. It was not executed here; follow
    [`QA_FAMILY_SYNC.md`](./QA_FAMILY_SYNC.md).
 
-The JSON backup contains private configuration, including the parental PIN hash
-(never plain text). It is downloaded locally and is never uploaded to Supabase;
-keep it out of the repository, issues and chat.
+The JSON backup is optional and contains private configuration, including the
+parental PIN hash (never plain text). It is downloaded locally and is never
+uploaded to Supabase; keep it out of the repository, issues and chat.
 
 ## Base path and repository renames
 
@@ -199,7 +200,7 @@ No `.nojekyll` file is needed: the Actions artifact deployment does not run Jeky
 - [ ] PIN, album save and camera flows work on the deployed URL.
 - [ ] Family sync Variables are configured only if the optional backend is wanted; otherwise both are unset and the panel reports "No configurado".
 - [ ] If sync is enabled: the migration was applied manually, sign-ups are disabled, the single account exists, and two devices merge/conflict correctly.
-- [ ] Before the first import, the source device downloaded the local JSON backup and the import stayed disabled until the backup check.
+- [ ] With real local data and an empty cloud, the first push happens automatically; the optional backup never blocks it, and a defaults-only device stays in **Sin datos aún**.
 - [ ] Offline/reconnect preserved a local star or hint, and the real two-device protocol in [`FAMILY_SYNC.md`](./FAMILY_SYNC.md) was followed.
 - [ ] The `anon`/RLS two-account check is recorded in [`QA_FAMILY_SYNC.md`](./QA_FAMILY_SYNC.md), or explicitly marked pending.
 - [ ] No real Supabase URL, account email, password or backup JSON is committed or pasted into tracked files.

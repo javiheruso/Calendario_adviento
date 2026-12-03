@@ -24,14 +24,13 @@ Only two kinds of data are synchronised:
 | Per-day config change timestamp | Supabase passwords and keys |
 
 `los24regalos:v1` remains the local/offline copy and source of truth. Sync never
-replaces it with a defaults snapshot: the app only uploads when it has a valid
-stored snapshot.
+replaces it with a defaults snapshot and never uploads defaults-only data: the
+app only pushes when it has a valid stored snapshot with real family data.
 
-## Local backup before the first import
+## Optional local backup
 
-The family panel exposes one explicit, local-only action: **Descargar copia de
-seguridad local (JSON)**. It is the required safety step before the first
-**Importar datos locales a la nube**.
+The family panel offers one optional, local-only action: **Descargar copia de
+seguridad local (JSON)**. It is no longer required before the first push.
 
 - The file is built from the stored `los24regalos:v1` state, read through the
   same validated loader as the app, not from in-memory defaults. If the stored
@@ -53,18 +52,23 @@ seguridad local (JSON)**. It is the required safety step before the first
   config/progress snapshot; this JSON backup does not include album media,
   karaoke data or audio preferences.
 
-The first-connection import stays disabled until one of these two explicit
-conditions is met:
+## Automatic first push
 
-1. the backup download was requested from this panel during the current
-   session, or
-2. the adult checks **Ya guardé una copia de seguridad local de este
-   dispositivo**.
+When the cloud row is empty and the stored local snapshot is valid and carries
+real family data (at least one configured day or one progress timestamp), the app
+requests the optional local backup automatically and then creates the row through
+the existing revision/CAS RPC. The backup is best effort:
 
-The UI never claims that the file finished saving: after a download request it
-says the download was requested and asks the adult to check the download folder.
-The confirmation is session-local and is not persisted as evidence. A real
-backup on disk can never be verified by a browser.
+- the download request is attempted once and recorded in
+  `los24regalos:sync:v1` (`firstPushBackupAt`) only to avoid repeating it;
+- a blocked, unavailable or failed download is ignored and the first push still
+  runs;
+- a defaults-only local snapshot (no configured day and no progress) never
+  creates a row and never enters a retry loop; it waits for a real local change.
+
+The UI never claims that the backup file finished saving. A real file on disk
+cannot be verified by a browser, so the backup stays an optional adult action
+and never gates sync.
 
 ## Data model
 
@@ -225,24 +229,40 @@ by this repository.
 
 ## First connection and offline behaviour
 
-- Remote empty and local valid: the panel shows **Importar datos locales a la
-  nube**. Before the button is enabled, the adult must download the local backup
-  or explicitly confirm an existing one. Nothing is uploaded until the adult
-  presses the enabled import button.
-- Remote exists: the app pulls and merges. Never a remote configured hint is
-  replaced by a local default.
-- Local missing/corrupt/unknown/incomplete: auto-sync stops before any remote
-  read or write. The panel shows a `needs-recovery` state and the adult may use
-  **Recuperar desde la nube** to download the remote snapshot into this device.
-  That action never uploads defaults and never modifies the remote row. If the
-  remote is also empty, the panel says there is nothing to recover and asks the
-  adult to configure a valid local copy first.
+- Remote empty and local valid with real data: the app requests the optional
+  local backup and creates the row automatically through the revision RPC. A
+  blocked or failed download never stops the first push.
+- Remote empty and local valid but defaults-only: no row is created and no retry
+  loop starts. The app waits for a real hint, hiding spot or progress change.
+- Remote exists: the app pulls and merges automatically. A configured remote hint
+  is never replaced by a local default.
+- Local missing and remote with real data: a new device recovers the remote
+  snapshot automatically, stores it locally and updates the UI without a reload.
+  No manual recovery step is required.
+- Local missing and remote empty (or a row holding only defaults): the app keeps a
+  simple empty state and never seeds defaults into the cloud or the device.
+- Local corrupt/unknown/incomplete: auto-sync stops before any remote read or
+  write. The panel shows `needs-recovery`, and only there may an adult use
+  **Recuperar desde la nube** as a safe recovery action. That action never
+  uploads defaults and never modifies the remote row. If the remote is also
+  empty, the panel says there is nothing to recover.
+- Persisted conflicts never override local validity: if the stored local snapshot
+  is missing or invalid, the panel shows `needs-recovery` and hides the per-day
+  resolution controls. Defaults can never resolve a day, merge or push
+  non-conflicting remote configuration until the adult recovers a valid local
+  copy.
 - Local saves happen first. A remote write is attempted only after the local
   write succeeds.
-- Offline, failed or blocked sync keeps the local change and retries on
-  `online`, `focus`, `visibilitychange` and `pageshow` with a four-second
-  debounce. The child flow never waits for the network.
-- Demo and adult preview never run sync.
+- Unsynced local changes are derived from `los24regalos:sync:v1` (base snapshot)
+  plus the current local snapshot after a reload. They survive closing the app
+  and retry on `online`, `focus`, `visibilitychange` and `pageshow` with a
+  four-second debounce. The child flow never waits for the network.
+- Demo and adult preview never run sync: the hook is disabled and both local
+  application and remote writes stop before touching data.
+- The panel shows the current state (Sincronizado, Sincronizando, Sin conexión,
+  Cambios pendientes, Error de conexión, Conflicto, Sin datos aún) and the last
+  successful sync. **Sincronizar ahora** remains an optional discreet retry;
+  normal operation never requires it.
 
 ## Real family account protocol
 
@@ -253,14 +273,14 @@ real Supabase values, emails or passwords into tracked files.
 ### Roles and sequence
 
 1. **Source device (first).** Use the real family account, not a test account.
-   Open the family panel, download the JSON backup and confirm it exists in the
-   download folder. Sign in, wait for **Nube vacía**, enable the import only
-   after the backup check and press **Importar datos locales a la nube** once.
-   Wait for **Sincronizado** before touching the second device.
+   Sign in from the family panel. The app requests the optional local backup and
+   creates the remote row automatically; wait for **Sincronizado** before touching
+   the second device. There is no import button to press.
 2. **Second device.** Open the same site with the same family account. The app
-   pulls and merges the remote snapshot; do not import locally. A configured
-   remote day must win over an untouched local default. Earn or reveal nothing
-   new until the first pull reports **Sincronizado**.
+   pulls, stores and merges the remote snapshot automatically; do not recover or
+   import manually. A configured remote day must win over an untouched local
+   default. Earn or reveal nothing new until the first pull reports
+   **Sincronizado**.
 3. **Offline/reconnect.** On either device, disable the network, change one
    hint or earn one star, and confirm the local change survives and the panel
    reports **Sin conexión**. Reconnect and confirm the automatic retry reaches
@@ -285,11 +305,14 @@ in `docs/QA_FAMILY_SYNC.md` before claiming remote verification.
 
 - `npm run lint`
 - `npm test` (includes pure merge/projection/metadata tests, the pure sync
-  engine with in-flight local changes, invalid-local stop and pending-conflict
-  blocking, a multi-day first-connection conflict regression, `sb_secret_`
-  rejection, per-user metadata isolation, local-backup payload/privacy/filename
-  tests, the backup/import UI contract, and source contracts for local-scope
-  sign-out, the RPC, public env variables and the RLS migration)
+  engine with automatic first push, defaults-only no-data, automatic new-device
+  pull, best-effort first-push backup, in-flight local changes, invalid-local
+  stop and pending-conflict blocking, a multi-day first-connection conflict
+  regression, pending-work derivation after a reload, `sb_secret_` rejection,
+  per-user metadata isolation, local-backup payload/privacy/filename tests, the
+  optional-backup UI contract, demo/preview sync pause contracts, and source
+  contracts for local-scope sign-out, the RPC, public env variables and the RLS
+  migration)
 - `npm run build`
 - `npm run verify:pages`
 - `git diff --check`

@@ -36,6 +36,11 @@ export interface SyncMetadata {
   readonly userId: string | null
   readonly lastSyncedRevision: number | null
   readonly lastSyncedAt: string | null
+  /**
+   * When the optional local backup was requested before the first push. It
+   * only stops duplicate automatic requests; a blocked download still uploads.
+   */
+  readonly firstPushBackupAt: string | null
   readonly baseSnapshot: SyncSnapshot | null
   readonly configUpdatedAt: SyncConfigUpdatedAt
   readonly conflicts: readonly StoredSyncConflict[]
@@ -73,6 +78,7 @@ export function createEmptySyncMetadata(
     userId,
     lastSyncedRevision: null,
     lastSyncedAt: null,
+    firstPushBackupAt: null,
     baseSnapshot: null,
     configUpdatedAt: {},
     conflicts: [],
@@ -167,6 +173,7 @@ function normalizeMetadata(value: unknown): SyncMetadata | null {
         : null,
     lastSyncedRevision: normalizeRevision(value.lastSyncedRevision),
     lastSyncedAt: isoTimestampOrNull(value.lastSyncedAt),
+    firstPushBackupAt: isoTimestampOrNull(value.firstPushBackupAt),
     baseSnapshot,
     configUpdatedAt: normalizeConfigUpdatedAt(value.configUpdatedAt),
     conflicts: normalizeConflicts(value.conflicts),

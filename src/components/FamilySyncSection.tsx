@@ -15,14 +15,12 @@ interface FamilySyncSectionProps {
   readonly busy: boolean
   readonly error: string | null
   readonly online: boolean
-  readonly remoteMissing: boolean
-  readonly canImportLocal: boolean
+  readonly lastSyncedAt: string | null
   readonly conflicts: readonly StoredSyncConflict[]
   readonly onSignIn: (email: string, password: string) => Promise<void>
   readonly onSignOut: () => Promise<void>
   readonly onSyncNow: () => Promise<void>
   readonly onExportBackup: () => BackupExportResult
-  readonly onImportLocal: () => Promise<void>
   readonly onRecoverFromRemote: () => Promise<void>
   readonly onResolveConflict: (day: StoredSyncConflict['day'], choice: ConflictChoice) => void
 }
@@ -34,11 +32,11 @@ const STATUS_LABELS: Readonly<Record<FamilySyncStatus, string>> = {
   offline: 'Sin conexión',
   synced: 'Sincronizado',
   syncing: 'Sincronizando',
-  error: 'Error',
+  error: 'Error de conexión',
   conflict: 'Conflicto',
-  'ready-to-import': 'Nube vacía',
   'needs-recovery': 'Copia local no válida',
   dirty: 'Cambios pendientes',
+  'no-data': 'Sin datos aún',
 }
 
 const STATUS_NOTES: Readonly<Record<FamilySyncStatus, string>> = {
@@ -52,14 +50,14 @@ const STATUS_NOTES: Readonly<Record<FamilySyncStatus, string>> = {
   synced: 'Configuración y progreso sincronizados con la nube.',
   syncing: 'Sincronizando cambios locales…',
   error:
-    'No se pudo completar la sincronización. Los datos locales se conservan; puedes reintentar con «Sincronizar ahora».',
+    'Error de conexión. Los datos locales se conservan y se reintentará automáticamente.',
   conflict:
     'La configuración de uno o más días cambió en ambos dispositivos. Elige explícitamente qué versión conservar en cada día.',
-  'ready-to-import':
-    'La nube está vacía. Importa explícitamente los datos locales cuando quieras; nada se sube automáticamente.',
   'needs-recovery':
     'La copia local falta, está incompleta o es desconocida. La sincronización automática está detenida para no subir valores por defecto ni sustituir la nube. Un adulto debe recuperar desde la nube o volver a guardar una copia local válida.',
-  dirty: 'Hay cambios locales pendientes de sincronizar.',
+  dirty: 'Hay cambios locales pendientes; se sincronizarán automáticamente.',
+  'no-data':
+    'No hay datos que sincronizar todavía. La app sincronizará automáticamente en cuanto haya un cambio real.',
 }
 
 function describeConfig(config: SyncDayConfig): string {
@@ -84,6 +82,18 @@ function describeConfig(config: SyncDayConfig): string {
   return parts.length > 0 ? parts.join(' · ') : 'sin configuración'
 }
 
+function formatLastSync(value: string | null): string {
+  if (!value) {
+    return 'Todavía no se ha sincronizado'
+  }
+
+  const date = new Date(value)
+
+  return Number.isNaN(date.getTime())
+    ? 'Todavía no se ha sincronizado'
+    : date.toLocaleString('es-ES')
+}
+
 export function FamilySyncSection({
   configured,
   demoMode,
@@ -92,26 +102,21 @@ export function FamilySyncSection({
   busy,
   error,
   online,
-  remoteMissing,
-  canImportLocal,
+  lastSyncedAt,
   conflicts,
   onSignIn,
   onSignOut,
   onSyncNow,
   onExportBackup,
-  onImportLocal,
   onRecoverFromRemote,
   onResolveConflict,
 }: FamilySyncSectionProps) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   // `requested` means this session asked the browser to download the file; it
-  // does not prove the file finished saving. `confirmed` is the adult's own
-  // statement that a backup already exists. Both are local to this panel.
+  // does not prove the file finished saving.
   const [backupRequested, setBackupRequested] = useState(false)
-  const [backupConfirmed, setBackupConfirmed] = useState(false)
   const [backupError, setBackupError] = useState<string | null>(null)
-  const importUnlocked = backupRequested || backupConfirmed
 
   function handleExportBackup() {
     const result = onExportBackup()
@@ -177,48 +182,13 @@ export function FamilySyncSection({
         </p>
       ) : null}
 
-      {!demoMode ? (
-        <div className="family-sync__backup">
-          <h4>Copia de seguridad local</h4>
-          <p className="adult__footnote">
-            Descarga el estado completo de <code>los24regalos:v1</code> (versión,
-            fecha y configuración/progreso locales) antes de conectar este
-            dispositivo. El archivo queda solo en este dispositivo y no se sube a
-            Supabase.
-          </p>
-          <p className="notice notice--info">
-            Contiene configuración privada: pistas, escondites y el PIN parental
-            guardado como hash con sal, nunca en claro. Consérvalo en un lugar
-            privado y no lo compartas.
-          </p>
-          <div className="adult__actions">
-            <button
-              type="button"
-              className="button button--secondary"
-              disabled={busy}
-              onClick={handleExportBackup}
-            >
-              Descargar copia de seguridad local (JSON)
-            </button>
-          </div>
-          {backupRequested ? (
-            <p className="adult__footnote" role="status">
-              Descarga solicitada. Revisa la carpeta de descargas de este
-              dispositivo antes de importar o sincronizar.
-            </p>
-          ) : null}
-          {backupError ? (
-            <p className="notice notice--warning" role="alert">
-              {backupError}
-            </p>
-          ) : null}
-        </div>
-      ) : null}
-
       {!configured ? null : sessionEmail ? (
         <div className="family-sync__session">
           <p className="adult__footnote">
             Sesión iniciada como <strong>{sessionEmail}</strong>.
+          </p>
+          <p className="adult__footnote">
+            Última sincronización: {formatLastSync(lastSyncedAt)}.
           </p>
           <div className="adult__actions">
             <button
@@ -281,11 +251,49 @@ export function FamilySyncSection({
         </form>
       )}
 
+      {!demoMode ? (
+        <div className="family-sync__backup">
+          <h4>Copia de seguridad local (opcional)</h4>
+          <p className="adult__footnote">
+            Puedes descargar el estado completo de <code>los24regalos:v1</code>{' '}
+            (versión, fecha y configuración/progreso locales). Es opcional: la
+            sincronización no la exige. El archivo queda solo en este dispositivo
+            y no se sube a Supabase.
+          </p>
+          <p className="notice notice--info">
+            Contiene configuración privada: pistas, escondites y el PIN parental
+            guardado como hash con sal, nunca en claro. Consérvalo en un lugar
+            privado y no lo compartas.
+          </p>
+          <div className="adult__actions">
+            <button
+              type="button"
+              className="button button--secondary"
+              disabled={busy}
+              onClick={handleExportBackup}
+            >
+              Descargar copia de seguridad local (JSON)
+            </button>
+          </div>
+          {backupRequested ? (
+            <p className="adult__footnote" role="status">
+              Descarga solicitada. Revisa la carpeta de descargas de este
+              dispositivo.
+            </p>
+          ) : null}
+          {backupError ? (
+            <p className="notice notice--warning" role="alert">
+              {backupError}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
       {status === 'needs-recovery' && sessionEmail && !demoMode ? (
         <div className="family-sync__import">
           <p className="adult__footnote">
-            La recuperación descarga la copia remota y la guarda en este
-            dispositivo. No sube defaults ni modifica la fila remota.
+            Acción segura de recuperación: descarga la copia remota y la guarda en
+            este dispositivo. No sube defaults ni modifica la fila remota.
           </p>
           <div className="adult__actions">
             <button
@@ -295,47 +303,6 @@ export function FamilySyncSection({
               onClick={() => void onRecoverFromRemote()}
             >
               Recuperar desde la nube
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {remoteMissing && canImportLocal && !demoMode ? (
-        <div className="family-sync__import">
-          <h4>Primera importación a la nube</h4>
-          <p className="adult__footnote">
-            La nube no tiene datos para esta cuenta. Antes de importar, descarga
-            la copia de seguridad local de arriba y comprueba que el archivo está
-            en este dispositivo. Solo entonces se habilita la subida explícita.
-          </p>
-          {!importUnlocked ? (
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={backupConfirmed}
-                disabled={busy}
-                onChange={(event) => setBackupConfirmed(event.target.checked)}
-              />
-              <span>
-                Ya guardé una copia de seguridad local de este dispositivo y
-                quiero importar igualmente.
-              </span>
-            </label>
-          ) : (
-            <p className="adult__footnote" role="status">
-              {backupRequested
-                ? 'Descarga solicitada en este dispositivo: la importación está habilitada para esta sesión.'
-                : 'Confirmaste que ya guardaste una copia: la importación está habilitada para esta sesión.'}
-            </p>
-          )}
-          <div className="adult__actions">
-            <button
-              type="button"
-              className="button button--primary"
-              disabled={busy || !online || !importUnlocked}
-              onClick={() => void onImportLocal()}
-            >
-              Importar datos locales a la nube
             </button>
           </div>
         </div>

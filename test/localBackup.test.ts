@@ -108,7 +108,7 @@ test('the backup filename is stable and filesystem-friendly', () => {
   )
 })
 
-test('the family panel exposes the backup only there and gates the first import', () => {
+test('the family panel keeps the local backup optional and never gates sync on it', () => {
   const section = readFileSync(
     resolve(PROJECT_ROOT, 'src/components/FamilySyncSection.tsx'),
     'utf8',
@@ -120,13 +120,20 @@ test('the family panel exposes the backup only there and gates the first import'
   const app = readFileSync(resolve(PROJECT_ROOT, 'src/App.tsx'), 'utf8')
 
   assert.match(section, /onExportBackup/)
+  assert.match(section, /Copia de seguridad local \(opcional\)/)
   assert.match(section, /Descargar copia de seguridad local \(JSON\)/)
   assert.match(section, /hash con sal/)
   assert.match(section, /no se sube a\s+Supabase/)
-  assert.match(section, /const importUnlocked = backupRequested \|\| backupConfirmed/)
-  assert.match(section, /Ya guardé una copia de seguridad local/)
-  assert.match(section, /disabled=\{busy \|\| !online \|\| !importUnlocked\}/)
+  assert.match(section, /Es opcional: la\s+sincronización no la exige/)
+  assert.match(section, /status === 'needs-recovery'/)
+  assert.match(section, /Recuperar desde la nube/)
   assert.match(section, /role="alert"/)
+
+  // The former mandatory import/backup gate must be gone from the normal flow.
+  assert.doesNotMatch(
+    section,
+    /importUnlocked|Ya guardé una copia de seguridad local|Importar datos locales a la nube/,
+  )
 
   // The backup is a download only: the component must not write local storage,
   // the album database or the sync metadata.
@@ -187,7 +194,8 @@ test('the docs record the real family account protocol and the pending anon/RLS 
     'utf8',
   )
 
-  assert.match(familySync, /## Local backup before the first import/)
+  assert.match(familySync, /## Optional local backup/)
+  assert.match(familySync, /## Automatic first push/)
   assert.match(familySync, /## Real family account protocol/)
   assert.match(familySync, /Source device \(first\)/)
   assert.match(familySync, /Second device/)
