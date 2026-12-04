@@ -84,6 +84,28 @@ MP3 files and the six day 25 special cues in production.
 | A40 | Demo reward isolation | Enter adult demo, complete a mission, confirm the gift and wait for the automatic return | The demo calendar shows its own star and animation, child progress is unchanged and no child reward event is published |
 | A41 | Home tree and star visibility | Load the child calendar on mobile and desktop, then earn a star and wait for the automatic return | On mobile the tree precedes the doors; on desktop tree and calendar share one composition; after the reward the star is in view without a manual scroll and the animation does not replay on reload |
 | A42 | Day 14 and 24 specific reactions | Guess the hidden value correctly and incorrectly, request each progressive help level on day 14, then enter a wrong and the correct code on day 14 and the day 24 intelligence crystal | Day 14 uses valor-correcto/valor-error, ayuda01/ayuda02 and codigo-error; day 24 uses inteligencia-valor and inteligencia-error. No generic success/error line is added on top, and the crystal start/ok cues are not duplicated |
+| A43 | Day 1 recorder readiness | Enable the optional recording on day 1, wait for the preview, start the dance and play the clip | The clip contains sound from the first recorded second, the mix context was running before recording started, and the mission completes even if the clip fails |
+| A44 | Day 1 mix activation fallback | Enable recording on day 1 and start the dance in a context where `AudioContext.resume()` cannot run (block autoplay, revoke the gesture or simulate a suspended context) | No silent mixed clip is created; the app either records the microphone-only stream or reports the mix failure, and the dance completes without blocking |
+| A45 | Day 7 recorder flush | Enable recording on day 7, sing to the end and preview the clip | The clip plays through its final seconds; the audio context and camera tracks are released only after the recorder has flushed, and no silent or truncated ending appears |
+| A46 | Recording under suspension | Start a recording on day 1 or day 7, background the app briefly, then return and finish | On return the mission stays playable; if the browser suspends or closes the audio graph, the app reports the fallback instead of showing a false success. Record the exact OS/browser behaviour |
+
+## Recording limits on real devices
+
+- Autoplay policy is browser- and OS-specific. The fix waits for the mix context to be
+  `running` and falls back to the microphone-only stream if it cannot be activated; it
+  cannot force a browser to resume audio without permission.
+- Backgrounding, lock screens and memory pressure can suspend or close the audio graph.
+  A suspended context still produces no sound, so A46 records the device behaviour rather
+  than promising a universal result.
+- The one-second timeslice makes data available during the clip, but the final flush still
+  depends on the browser's `MediaRecorder` implementation and on the device having enough
+  free storage.
+- Safari/iOS may choose MP4 or WebM with different codecs. When the stream has audio the
+  app no longer forces a video-only container; the browser default is accepted, so the
+  saved extension follows the real negotiated type.
+- Day 7 intentionally keeps its microphone-only scope. The instrumental and manager voices
+  are not mixed into that clip; a quiet room can still make the microphone track low even
+  when the recording graph is healthy.
 
 ## Published-pack verification matrix
 
@@ -145,6 +167,8 @@ Screenshots or recordings (optional):
 - the common mission-intro gate decision and declared-window fallback;
 - day 2 and day 6 last/complete cue decisions, the separate in-game help slot and the no-announcement path for an already-found hotspot;
 - day 11 published step durations fitting each approved drawing window;
+- the shared recorder readiness, inaudible keep-alive, one-second timeslice, audio-aware
+  MIME selection and post-`onstop` release source contracts;
 - the shared auto-completion control, the absence of extra Continue buttons outside the
   recording exception, the automatic hint wait and the home tree/calendar order;
 - the 7 explicit unmapped keys and the 229 mapped/fallback resolution rules (specific
@@ -170,8 +194,13 @@ checklist.
    The six style locutions are published; the carol base and lyric audio are not. The
    displayed traditional «Arre borriquito» lyric is fixed in code.
 4. Run the day 1 recording mix (microphone + live music + Trasto voice into
-   `MediaRecorder`) on the family device: confirm both sources are clearly audible,
-   the song still ducks under Trasto without clipping, and a one-camera or
-   Web-Audio-unsupported device falls back without blocking the dance. Day 7 keeps the
-   microphone-only path as pending real-device work.
-5. Close the real-device QA and contractual review items before calling audio final.
+   `MediaRecorder`) on the family device: confirm both sources are clearly audible, the
+   recorder starts only after the mix context is running, the keep-alive/timeslice path
+   produces no silent clip, the song still ducks under Trasto without clipping, and a
+   one-camera, suspended-context or Web-Audio-unsupported device falls back without
+   blocking the dance. Repeat for day 7, confirming the final seconds survive `onstop`
+   and that the context/camera are not released before the flush.
+5. Treat device autoplay policy, background suspension, Safari MP4/MediaRecorder and
+   real track-release timing as hardware-only limits: the automated suite checks the
+   source contracts and pure decisions, not a real audio graph. Close the real-device QA
+   and contractual review items before calling audio final.

@@ -251,6 +251,58 @@ test('day 1 records the live song and Trasto alongside the microphone', () => {
   assert.match(bridge, /audioManager\.createRecordingMix/)
 })
 
+test('day 1 waits for a running mix before starting the recorder', () => {
+  const dance = readSource('components/games/DanceGame.tsx')
+  const manager = readSource('audio/audioManager.ts')
+
+  // The shared mix exposes an explicit readiness check, keeps the destination
+  // alive with an inaudible source and cleans it up with the graph.
+  assert.match(manager, /ensureRunning\(\): Promise<boolean>/)
+  assert.match(manager, /keepAliveOscillator = context\.createOscillator\(\)/)
+  assert.match(manager, /keepAliveGain\.gain\.value = RECORDING_KEEP_ALIVE_GAIN/)
+  assert.match(manager, /keepAliveOscillator\.stop\(\)/)
+
+  // Day 1 never builds the recorder before the context is running and uses a
+  // bounded slice so data is not held until the end.
+  assert.match(dance, /await mix\.ensureRunning\(\)/)
+  assert.match(dance, /selectRecorderMimeType\(mediaRecorderSupports, hasAudio\)/)
+  assert.match(dance, /recorder\.start\(RECORDING_TIMESLICE_MS\)/)
+
+  const awaitIndex = dance.indexOf('await mix.ensureRunning()')
+  const recorderIndex = dance.indexOf('new MediaRecorder(recordingStream')
+
+  assert.ok(awaitIndex > -1, 'the recorder must wait for the mix')
+  assert.ok(recorderIndex > awaitIndex, 'the recorder is created after readiness')
+})
+
+test('day 7 keeps the audio graph alive until onstop flushes the clip', () => {
+  const karaoke = readSource('components/games/KaraokeGame.tsx')
+
+  assert.match(karaoke, /RECORDING_KEEP_ALIVE_GAIN/)
+  assert.match(karaoke, /keepAliveOscillator\.start\(\)/)
+  assert.match(karaoke, /keepAlive\.oscillator\.stop\(\)/)
+  assert.match(karaoke, /selectRecorderMimeType\(mediaRecorderSupports, hasAudio\)/)
+  assert.match(karaoke, /recorder\.start\(RECORDING_TIMESLICE_MS\)/)
+
+  // The song end stops the recorder first and defers releasing the context and
+  // tracks; onstop performs that release after the final chunk is built.
+  assert.match(karaoke, /releaseAfterStopRef\.current = true/)
+  assert.match(
+    karaoke,
+    /releaseAfterStopRef\.current = false\s*\n\s*releasePreviewResources\(\)/,
+  )
+
+  const stopRequest = karaoke.indexOf('releaseAfterStopRef.current = true')
+  const recorderStop = karaoke.indexOf('recorder.stop()', stopRequest)
+
+  assert.ok(recorderStop > stopRequest, 'the recorder stops before release is deferred')
+
+  const onstop = karaoke.indexOf('recorder.onstop = () => {')
+  const onstopRelease = karaoke.indexOf('releaseAfterStopRef.current', onstop)
+
+  assert.ok(onstop > -1 && onstopRelease > onstop)
+})
+
 test('day 1 describes a missing microphone without hiding the mixed audio', () => {
   const source = readSource('components/games/DanceGame.tsx')
   const noticeStart = source.indexOf('No se pudo abrir el micrófono')

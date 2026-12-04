@@ -127,8 +127,16 @@ Mapping rules in `audioPackBoundary.ts`:
 - Day 1 now records a mixed stream: the camera/microphone input plus the live music and
   voice channels, tapped after the manager gains through a limiter. The clip therefore
   carries the same ducking, mute and statue-pause behaviour the child hears, and the song
-  and Trasto stay clearly audible without clipping. Real-device audio-graph QA is still
-  pending; day 7 keeps the microphone-only path until its own mix is reviewed.
+  and Trasto stay clearly audible without clipping. The recorder waits for the mix
+  `AudioContext` to be running, keeps the destination alive with an inaudible oscillator
+  and uses one-second slices; if the context cannot be activated it falls back to the
+  microphone-only stream instead of saving silence. Real-device audio-graph QA is still
+  pending, including autoplay-policy suspension and the fallback path.
+- Day 7 keeps its microphone-only recording scope. It now starts the recorder only after
+  its local context is running, adds the same keep-alive source and timeslices, and stops
+  the recorder before releasing the context and camera tracks so `onstop` can flush the
+  final chunk; a missing audio codec in a forced container is avoided by using the browser
+  default when the recorded stream has audio.
 - 7 published assets deliberately have no compatible event: `common.arbol-completo` (the
   fanfare covers that moment), day 08 help/error, day 13 jokes and day 20/22 help. They
   are catalogued and served but never trigger an invented event.
@@ -169,5 +177,8 @@ Mapping rules in `audioPackBoundary.ts`:
       ducking and a playable no-instrumental fallback.
 - [x] Recorded narration and music published by owner decision (contractual review pending).
 - [x] Day 1 recording mix including the live music and manager voice channels.
+- [x] Recorder readiness, inaudible keep-alive, one-second timeslices and post-`onstop`
+      release for the optional day 1 and day 7 clips. Real-device validation is still
+      pending.
 - [ ] Day 7 recording mix including the instrumental and manager voices.
 - [ ] Real-device audio QA and contractual review closed.

@@ -46,6 +46,7 @@ import {
   resolveRecordingCapability,
   selectRecorderMimeType,
 } from '../../domain/games/karaokeRecording'
+import { RECORDING_TIMESLICE_MS } from '../../domain/recording'
 import { AssetGlyph } from '../AssetGlyph'
 import { albumErrorMessage } from '../albumMessages'
 import { CountdownAnnouncer } from '../CountdownAnnouncer'
@@ -462,7 +463,7 @@ export function DanceGame({
       return
     }
 
-    const mimeType = selectRecorderMimeType(mediaRecorderSupports)
+    const requestId = cameraRequestRef.current
     const hasMicrophone = media.getAudioTracks().length > 0
     let recordingStream = media
 
@@ -481,10 +482,39 @@ export function DanceGame({
 
     if (mix) {
       recordingMixRef.current = mix
-      recordingStream = new MediaStream([
-        ...media.getVideoTracks(),
-        ...mix.stream.getAudioTracks(),
-      ])
+      const running = await mix.ensureRunning()
+
+      // Revalidate after the await: the session may have left, completed,
+      // unchecked recording or replaced the camera stream in the meantime.
+      if (
+        !mountedRef.current ||
+        completeRef.current ||
+        !wantRecordingRef.current ||
+        requestId !== cameraRequestRef.current ||
+        streamRef.current !== media ||
+        recorderRef.current
+      ) {
+        releaseRecordingMix()
+        return
+      }
+
+      if (running) {
+        recordingStream = new MediaStream([
+          ...media.getVideoTracks(),
+          ...mix.stream.getAudioTracks(),
+        ])
+      } else {
+        // The context could not be activated (for example a slow permission
+        // continuation without a gesture). Start no recorder against a
+        // suspended mix: keep the safe microphone-only fallback instead.
+        releaseRecordingMix()
+
+        if (hasMicrophone) {
+          setCameraNotice(
+            'No se pudo activar la mezcla de audio: se grabará el micrófono directo. El baile sigue igual.',
+          )
+        }
+      }
     } else if (hasMicrophone) {
       setCameraNotice(
         'No se pudo preparar la mezcla de audio: se grabará el micrófono directo. El baile sigue igual.',
@@ -495,6 +525,11 @@ export function DanceGame({
       releaseRecordingMix()
       return
     }
+
+    // Do not force a container without an audio codec when the stream has an
+    // audio track; in that case `null` lets the browser pick its own default.
+    const hasAudio = recordingStream.getAudioTracks().length > 0
+    const mimeType = selectRecorderMimeType(mediaRecorderSupports, hasAudio)
 
     try {
       const recorder = mimeType
@@ -559,7 +594,7 @@ export function DanceGame({
         }
       }
 
-      recorder.start()
+      recorder.start(RECORDING_TIMESLICE_MS)
       recorderRef.current = recorder
       setRecorderState('recording')
       setRecordingNotice(null)

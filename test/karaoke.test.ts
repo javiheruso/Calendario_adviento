@@ -41,6 +41,11 @@ import {
   resolveRecordingCapability,
   selectRecorderMimeType,
 } from '../src/domain/games/karaokeRecording'
+import {
+  RECORDING_CONTEXT_RESUME_TIMEOUT_MS,
+  RECORDING_KEEP_ALIVE_GAIN,
+  RECORDING_TIMESLICE_MS,
+} from '../src/domain/recording'
 
 function atSong(seconds: number) {
   const started = startKaraoke(createKaraokeState())
@@ -174,6 +179,41 @@ test('MediaRecorder MIME negotiation prefers WebM and never assumes MP4', () => 
     'video/webm;codecs=vp8,opus',
   )
   assert.equal(selectRecorderMimeType(() => true), KARAOKE_MIME_CANDIDATES[0])
+})
+
+test('MIME negotiation never forces a container without audio when audio is recorded', () => {
+  const videoOnlySupport = (mime: string) =>
+    mime === 'video/webm' || mime === 'video/mp4'
+
+  // Without audio the first supported explicit container is still usable.
+  assert.equal(selectRecorderMimeType(videoOnlySupport), 'video/webm')
+
+  // With an audio track, a type that omits its audio codec is not forced: the
+  // browser default is the safer fallback and keeps the sound.
+  assert.equal(selectRecorderMimeType(videoOnlySupport, true), null)
+  assert.equal(
+    selectRecorderMimeType(
+      (mime) => mime === 'video/webm;codecs=vp8,opus',
+      true,
+    ),
+    'video/webm;codecs=vp8,opus',
+  )
+  assert.equal(
+    selectRecorderMimeType(
+      (mime) => mime === 'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+      true,
+    ),
+    'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+  )
+})
+
+test('recording slices and the keep-alive source stay bounded', () => {
+  assert.ok(RECORDING_TIMESLICE_MS >= 250)
+  assert.ok(RECORDING_TIMESLICE_MS <= 5000)
+  assert.ok(RECORDING_KEEP_ALIVE_GAIN > 0)
+  assert.ok(RECORDING_KEEP_ALIVE_GAIN < 0.001)
+  assert.ok(RECORDING_CONTEXT_RESUME_TIMEOUT_MS >= 500)
+  assert.ok(RECORDING_CONTEXT_RESUME_TIMEOUT_MS <= 5000)
 })
 
 test('recording extensions follow the negotiated container', () => {

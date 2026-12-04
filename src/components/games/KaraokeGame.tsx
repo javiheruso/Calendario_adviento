@@ -42,6 +42,11 @@ import {
   selectRecorderMimeType,
   type CameraFacing,
 } from '../../domain/games/karaokeRecording'
+import {
+  RECORDING_CONTEXT_RESUME_TIMEOUT_MS,
+  RECORDING_KEEP_ALIVE_GAIN,
+  RECORDING_TIMESLICE_MS,
+} from '../../domain/recording'
 import { createIndexedDbKaraokeInstrumentalStore } from '../../storage/karaokeInstrumental'
 import { loadKaraokeTiming } from '../../storage/karaokeTiming'
 import { albumErrorMessage } from '../albumMessages'
@@ -153,6 +158,13 @@ export function KaraokeGame({
   const recorderRef = useRef<MediaRecorder | null>(null)
   const recordingSessionRef = useRef(0)
   const audioContextRef = useRef<AudioContext | null>(null)
+  const keepAliveRef = useRef<{
+    oscillator: OscillatorNode
+    gain: GainNode
+  } | null>(null)
+  // Set when the song ends while the recorder is still active: the audio graph
+  // and camera tracks must be released only after `onstop` flushes the clip.
+  const releaseAfterStopRef = useRef(false)
   const recordingUrlRef = useRef<string | null>(null)
   const instrumentalAudioRef = useRef<HTMLAudioElement | null>(null)
   const instrumentalUrlRef = useRef<string | null>(null)
@@ -192,14 +204,42 @@ export function KaraokeGame({
   const previewHasAudio = Boolean(previewStream?.getAudioTracks().length)
   const downloadExtension = recorderExtension(recordingType)
 
+  const stopRecordingKeepAlive = useCallback(() => {
+    const keepAlive = keepAliveRef.current
+    keepAliveRef.current = null
+
+    if (!keepAlive) {
+      return
+    }
+
+    try {
+      keepAlive.oscillator.stop()
+    } catch {
+      // Already stopped.
+    }
+
+    try {
+      keepAlive.oscillator.disconnect()
+    } catch {
+      // Already disconnected.
+    }
+
+    try {
+      keepAlive.gain.disconnect()
+    } catch {
+      // Already disconnected.
+    }
+  }, [])
+
   const closeAudioContext = useCallback(() => {
+    stopRecordingKeepAlive()
     const context = audioContextRef.current
     audioContextRef.current = null
 
     if (context && context.state !== 'closed') {
       void context.close().catch(() => undefined)
     }
-  }, [])
+  }, [stopRecordingKeepAlive])
 
   const releasePreviewResources = useCallback(() => {
     stopTracks(streamRef.current)
@@ -303,6 +343,7 @@ export function KaraokeGame({
       mountedRef.current = false
       cameraRequestRef.current += 1
       recordingSessionRef.current += 1
+      releaseAfterStopRef.current = false
 
       const recorder = recorderRef.current
       if (recorder && recorder.state !== 'inactive') {
@@ -316,12 +357,8 @@ export function KaraokeGame({
       recorderRef.current = null
       stopTracks(streamRef.current)
       streamRef.current = null
-
-      const context = audioContextRef.current
-      audioContextRef.current = null
-      if (context && context.state !== 'closed') {
-        void context.close().catch(() => undefined)
-      }
+      // Leaving discards the clip, so the graph can close immediately here.
+      closeAudioContext()
 
       if (recordingUrlRef.current) {
         URL.revokeObjectURL(recordingUrlRef.current)
@@ -339,7 +376,7 @@ export function KaraokeGame({
         instrumentalUrlRef.current = null
       }
     }
-  }, [])
+  }, [closeAudioContext])
 
   // Load the adult-provided instrumental from IndexedDB. It stays a local blob
   // URL: no upload, no `public/` asset and no server request.
@@ -503,11 +540,20 @@ export function KaraokeGame({
 
     const recorder = recorderRef.current
     recorderRef.current = null
+    let waitingForStop = false
 
     if (recorder && recorder.state !== 'inactive') {
+      waitingForStop = true
+      // The audio graph and camera tracks stay alive until `onstop` has
+      // delivered the final chunk. Closing the context first produced silent
+      // or truncated clips.
+      releaseAfterStopRef.current = true
+
       try {
         recorder.stop()
       } catch {
+        waitingForStop = false
+        releaseAfterStopRef.current = false
         // Surface the problem after the effect finishes; completion still wins.
         window.setTimeout(() => {
           if (!mountedRef.current) {
@@ -522,7 +568,9 @@ export function KaraokeGame({
       }
     }
 
-    releasePreviewResources()
+    if (!waitingForStop) {
+      releasePreviewResources()
+    }
   }, [complete, releasePreviewResources])
 
   async function prepareCamera(nextFacing: CameraFacing) {
@@ -633,7 +681,7 @@ export function KaraokeGame({
       return
     }
 
-    const mimeType = selectRecorderMimeType(mediaRecorderSupports)
+    const requestId = cameraRequestRef.current
     let recordingStream = media
     const audioTracks = media.getAudioTracks()
 
@@ -642,13 +690,49 @@ export function KaraokeGame({
         const context = new AudioContext()
         const source = context.createMediaStreamSource(new MediaStream(audioTracks))
         const destination = context.createMediaStreamDestination()
-        source.connect(destination)
-        audioContextRef.current = context
+        const keepAliveOscillator = context.createOscillator()
+        const keepAliveGain = context.createGain()
 
-        await context.resume()
+        source.connect(destination)
+
+        // Keep the destination producing samples for the whole clip. The
+        // oscillator is effectively inaudible and is released with the context.
+        keepAliveOscillator.type = 'sine'
+        keepAliveOscillator.frequency.value = 440
+        keepAliveGain.gain.value = RECORDING_KEEP_ALIVE_GAIN
+        keepAliveOscillator.connect(keepAliveGain)
+        keepAliveGain.connect(destination)
+        keepAliveOscillator.start()
+
+        audioContextRef.current = context
+        keepAliveRef.current = {
+          oscillator: keepAliveOscillator,
+          gain: keepAliveGain,
+        }
+
+        // A blocked autoplay policy can leave `resume()` pending forever. The
+        // bounded wait lets the microphone-only fallback start instead.
+        await Promise.race([
+          context.resume(),
+          new Promise<void>((resolve) => {
+            window.setTimeout(resolve, RECORDING_CONTEXT_RESUME_TIMEOUT_MS)
+          }),
+        ])
 
         if (context.state !== 'running') {
           throw new Error('The audio context did not start.')
+        }
+
+        // The song may have ended, the mission may have been left or the
+        // camera may have changed while `resume()` was pending.
+        if (
+          !mountedRef.current ||
+          completeRef.current ||
+          requestId !== cameraRequestRef.current ||
+          streamRef.current !== media
+        ) {
+          closeAudioContext()
+          return
         }
 
         recordingStream = new MediaStream([
@@ -668,6 +752,11 @@ export function KaraokeGame({
       closeAudioContext()
       return
     }
+
+    // A forced container without an audio codec can drop the sound. When the
+    // stream has audio, `null` lets the browser choose its own default.
+    const hasAudio = recordingStream.getAudioTracks().length > 0
+    const mimeType = selectRecorderMimeType(mediaRecorderSupports, hasAudio)
 
     try {
       const recorder = mimeType
@@ -700,33 +789,42 @@ export function KaraokeGame({
           return
         }
 
-        const type = recorder.mimeType || mimeType || ''
-        const blob = new Blob(chunks, type ? { type } : undefined)
+        try {
+          const type = recorder.mimeType || mimeType || ''
+          const blob = new Blob(chunks, type ? { type } : undefined)
 
-        if (blob.size === 0) {
-          setRecordingBlob(null)
-          setRecorderState('error')
-          setRecordingNotice(
-            'La grabación terminó sin datos. No se ha creado ningún vídeo; la misión sigue completada.',
-          )
-          return
+          if (blob.size === 0) {
+            setRecordingBlob(null)
+            setRecorderState('error')
+            setRecordingNotice(
+              'La grabación terminó sin datos. No se ha creado ningún vídeo; la misión sigue completada.',
+            )
+            return
+          }
+
+          const url = URL.createObjectURL(blob)
+
+          if (recordingUrlRef.current) {
+            URL.revokeObjectURL(recordingUrlRef.current)
+          }
+
+          recordingUrlRef.current = url
+          setRecordingUrl(url)
+          setRecordingBlob(blob)
+          setRecordingType(type || null)
+          setRecorderState('ready')
+          setRecordingNotice(null)
+        } finally {
+          // The final chunk is already in `chunks`; now it is safe to release
+          // the audio context and camera tracks.
+          if (releaseAfterStopRef.current) {
+            releaseAfterStopRef.current = false
+            releasePreviewResources()
+          }
         }
-
-        const url = URL.createObjectURL(blob)
-
-        if (recordingUrlRef.current) {
-          URL.revokeObjectURL(recordingUrlRef.current)
-        }
-
-        recordingUrlRef.current = url
-        setRecordingUrl(url)
-        setRecordingBlob(blob)
-        setRecordingType(type || null)
-        setRecorderState('ready')
-        setRecordingNotice(null)
       }
 
-      recorder.start()
+      recorder.start(RECORDING_TIMESLICE_MS)
       recorderRef.current = recorder
       setRecorderState('recording')
       setRecordingNotice(null)

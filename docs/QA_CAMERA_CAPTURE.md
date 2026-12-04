@@ -55,6 +55,8 @@ This checklist verifies the adult-only capture flow added to the private album: 
 | C26 | Day 25 send and album memory | Press «Enviar al Polo Norte» after choosing a photo | The local animation runs, the child photo appears in the day 25 album group, both photos are shown as the memory and no media upload or photo sync request appears |
 | C27 | Day 25 no-photo path | From the message or photo step press «Terminar sin enviar foto» | The farewell appears, no album record is written and the physical letter/diploma notice remains visible |
 | C28 | Day 25 camera permission, switch and cleanup | Repeat C9, C10, C12, C15 and C21 inside the day 25 special | The same notices and fallbacks apply; the gallery and no-photo path remain usable; no camera indicator stays on |
+| C29 | Day 1 recording readiness | Enable the optional recording on day 1, wait for the preview and start the dance | The recorder starts only after the mix context is running; the clip is not silent; if the mix cannot start, the microphone-only fallback or a clear notice keeps the dance playable |
+| C30 | Day 7 recording flush and release | Enable the optional recording on day 7, finish the song and preview the clip | The final seconds are present, the audio graph and camera are not released before `onstop`, and the camera indicator turns off only after the clip is ready |
 
 ## Evidence template
 
@@ -84,7 +86,8 @@ Storage state after save (record visible after reload yes/no):
 - `capture` source acceptance in the IndexedDB adapter;
 - album store save contract, quota mapping and existing import/export/deletion behaviour;
 - the parental camera preference default, toggle and persistence, including old snapshots;
-- day 25 special source contracts for camera/gallery controls, track release, URL revocation, the fixed-id Trasto upsert, the day 25 album write and the absence of upload calls.
+- day 25 special source contracts for camera/gallery controls, track release, URL revocation, the fixed-id Trasto upsert, the day 25 album write and the absence of upload calls;
+- the shared recorder readiness, keep-alive, timeslice and post-`onstop` release contracts used by the day 1 and day 7 recordings.
 
 It does not cover real permissions, device switching, actual JPEG encoding, camera indicator behaviour, object URL rendering or storage-pressure failures. Those are the purpose of this checklist.
 

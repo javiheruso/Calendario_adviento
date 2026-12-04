@@ -22,15 +22,27 @@ export const KARAOKE_MIME_CANDIDATES = [
   'video/quicktime',
 ] as const
 
+/** A forced container with these codecs keeps the audio track. */
+const AUDIO_CODEC_PATTERN = /(opus|mp4a|aac)/i
+
 /**
  * Returns the first supported candidate, or `null` when the browser exposes no
  * explicit support. A `null` result is not a failure: MediaRecorder is then
  * constructed without a `mimeType` option and uses its own default.
+ *
+ * When the stream carries audio, a candidate without an audio codec is never
+ * forced: that can produce a silent output on some browsers. In that case the
+ * browser default is the safer fallback.
  */
 export function selectRecorderMimeType(
   isSupported: (mimeType: string) => boolean,
+  hasAudio = false,
 ): string | null {
   for (const candidate of KARAOKE_MIME_CANDIDATES) {
+    if (hasAudio && !AUDIO_CODEC_PATTERN.test(candidate)) {
+      continue
+    }
+
     if (isSupported(candidate)) {
       return candidate
     }

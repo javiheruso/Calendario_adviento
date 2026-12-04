@@ -30,6 +30,10 @@ import {
   type AudioPreferences,
 } from '../domain/audioPreferences'
 import { resolveAssetPath } from '../domain/assetPath'
+import {
+  RECORDING_CONTEXT_RESUME_TIMEOUT_MS,
+  RECORDING_KEEP_ALIVE_GAIN,
+} from '../domain/recording'
 
 export type AudioStatus = 'idle' | 'running' | 'suspended' | 'unsupported' | 'error'
 
@@ -71,6 +75,13 @@ export interface RecordingMixOptions {
  */
 export interface RecordingMix {
   readonly stream: MediaStream
+  /**
+   * Resolves once the shared playback context is running. A caller must not
+   * start a `MediaRecorder` before this returns `true`, otherwise the
+   * destination track can be silent. Returns `false` when the context cannot be
+   * activated, so the caller can use a safe fallback.
+   */
+  ensureRunning(): Promise<boolean>
   stop(): void
 }
 
@@ -519,6 +530,8 @@ export class AudioManager {
     const gains: GainNode[] = []
     let microphoneSource: MediaStreamAudioSourceNode | null = null
     let limiter: DynamicsCompressorNode | null = null
+    let keepAliveOscillator: OscillatorNode | null = null
+    let keepAliveGain: GainNode | null = null
     let stopped = false
 
     const cleanup = () => {
@@ -527,6 +540,28 @@ export class AudioManager {
       }
 
       stopped = true
+
+      if (keepAliveOscillator) {
+        try {
+          keepAliveOscillator.stop()
+        } catch {
+          // Already stopped.
+        }
+
+        try {
+          keepAliveOscillator.disconnect()
+        } catch {
+          // Already disconnected.
+        }
+      }
+
+      if (keepAliveGain) {
+        try {
+          keepAliveGain.disconnect()
+        } catch {
+          // Already disconnected.
+        }
+      }
 
       for (const gain of gains) {
         try {
@@ -592,15 +627,61 @@ export class AudioManager {
         tap(microphoneSource, options.microphoneGain)
       }
 
-      if (context.state === 'suspended') {
-        void context.resume().catch(() => undefined)
-      }
+      // An idle destination can stop producing samples on some browsers. The
+      // inaudible oscillator keeps the graph alive for the whole recording and
+      // is stopped/disconnected by `cleanup`.
+      keepAliveOscillator = context.createOscillator()
+      keepAliveGain = context.createGain()
+      keepAliveOscillator.type = 'sine'
+      keepAliveOscillator.frequency.value = 440
+      keepAliveGain.gain.value = RECORDING_KEEP_ALIVE_GAIN
+      keepAliveOscillator.connect(keepAliveGain)
+      keepAliveGain.connect(destination)
+      keepAliveOscillator.start()
     } catch {
       cleanup()
       return null
     }
 
-    return { stream: destination.stream, stop: cleanup }
+    const ensureRunning = (): Promise<boolean> => {
+      if (stopped) {
+        return Promise.resolve(false)
+      }
+
+      if (context.state === 'running') {
+        return Promise.resolve(true)
+      }
+
+      // `resume()` may stay pending when it is not allowed by the autoplay
+      // policy. A bounded wait lets the caller fall back instead of hanging.
+      return new Promise<boolean>((resolve) => {
+        let settled = false
+        const finish = (running: boolean) => {
+          if (settled) {
+            return
+          }
+
+          settled = true
+          resolve(!stopped && running)
+        }
+        const timer = window.setTimeout(() => {
+          finish(context.state === 'running')
+        }, RECORDING_CONTEXT_RESUME_TIMEOUT_MS)
+
+        context.resume().then(
+          () => {
+            window.clearTimeout(timer)
+            finish(context.state === 'running')
+          },
+          () => {
+            window.clearTimeout(timer)
+            finish(false)
+          },
+        )
+      })
+    }
+
+    return { stream: destination.stream, ensureRunning, stop: cleanup }
   }
 
   public stopVoice(): void {
