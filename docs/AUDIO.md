@@ -124,11 +124,11 @@ Mapping rules in `audioPackBoundary.ts`:
   instrumental base is still an adult local choice, not published, and no lyric audio is
   published. The displayed traditional «Arre borriquito» lyric is fixed in code; the carol
   audio remains unauthorized.
-- The recording mix still captures the camera/microphone stream only. Blending the local
-  instrumental and the manager voices into `MediaRecorder` is not implemented; doing so
-  safely needs a real-device audio graph pass. The UI already states that only camera and
-  microphone are recorded, and the downloaded/saved clip is never claimed to contain the
-  music.
+- Day 1 now records a mixed stream: the camera/microphone input plus the live music and
+  voice channels, tapped after the manager gains through a limiter. The clip therefore
+  carries the same ducking, mute and statue-pause behaviour the child hears, and the song
+  and Trasto stay clearly audible without clipping. Real-device audio-graph QA is still
+  pending; day 7 keeps the microphone-only path until its own mix is reviewed.
 - 7 published assets deliberately have no compatible event: `common.arbol-completo` (the
   fanfare covers that moment), day 08 help/error, day 13 jokes and day 20/22 help. They
   are catalogued and served but never trigger an invented event.
@@ -168,5 +168,6 @@ Mapping rules in `audioPackBoundary.ts`:
 - [x] Day 7 definitive countdown and six published style locutions, with real-voice
       ducking and a playable no-instrumental fallback.
 - [x] Recorded narration and music published by owner decision (contractual review pending).
-- [ ] Recording mix including the instrumental and manager voices.
+- [x] Day 1 recording mix including the live music and manager voice channels.
+- [ ] Day 7 recording mix including the instrumental and manager voices.
 - [ ] Real-device audio QA and contractual review closed.

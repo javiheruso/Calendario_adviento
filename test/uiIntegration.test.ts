@@ -208,6 +208,66 @@ test('day 7 plays the countdown and style locutions and ducks the base from real
   assert.doesNotMatch(source, /karaokeStyleVoice/)
 })
 
+test('day 1 defaults to the rear camera and lets the family switch before recording', () => {
+  const source = readSource('components/games/DanceGame.tsx')
+
+  // Rear camera is the intended default; the explicit selector can still ask
+  // for the front camera, and both sides are requested through the shared
+  // `ideal` constraints so a one-camera device falls back instead of failing.
+  assert.match(source, /useState<CameraFacing>\('environment'\)/)
+  assert.match(source, /handleFacingChange\('environment'\)/)
+  assert.match(source, /handleFacingChange\('user'\)/)
+  assert.match(source, /prepareCamera\(nextFacing\)/)
+  assert.match(source, /cameraConstraints\(attempt\.facing, attempt\.withAudio\)/)
+  assert.match(source, /streamFacingMode\(stream\)/)
+
+  // A swap must invalidate the previous request and release the old tracks.
+  assert.match(source, /releasePreview\(\)/)
+  assert.match(source, /stopTracks\(stream\)/)
+
+  // Recording and dancing lock the selector so a mid-clip swap is impossible.
+  assert.match(source, /recordingControlsLocked/)
+  assert.match(source, /recorderState === 'recording'/)
+})
+
+test('day 1 records the live song and Trasto alongside the microphone', () => {
+  const dance = readSource('components/games/DanceGame.tsx')
+  const manager = readSource('audio/audioManager.ts')
+  const bridge = readSource('audio/audioPackBridge.ts')
+
+  assert.match(dance, /createRecordingMix\(media/)
+  assert.match(dance, /resolveDanceRecordingMix\(hasMicrophone\)/)
+  assert.match(dance, /recordingMixRef/)
+  assert.match(dance, /releaseRecordingMix\(\)/)
+
+  // The manager taps the existing live channels, so mute, ducking and the
+  // statue pause still apply, and a limiter protects the summed taps.
+  assert.match(manager, /public createRecordingMix/)
+  assert.match(manager, /createMediaStreamDestination/)
+  assert.match(manager, /createDynamicsCompressor/)
+  assert.match(manager, /tap\(this\.channels\.music, options\.musicGain\)/)
+  assert.match(manager, /tap\(this\.channels\.voice, options\.voiceGain\)/)
+  assert.match(manager, /microphoneStream\?\.getAudioTracks/)
+  assert.match(bridge, /audioManager\.createRecordingMix/)
+})
+
+test('day 1 describes a missing microphone without hiding the mixed audio', () => {
+  const source = readSource('components/games/DanceGame.tsx')
+  const noticeStart = source.indexOf('No se pudo abrir el micrófono')
+  const noticeEnd = source.indexOf('La misión sigue igual.', noticeStart)
+  const notice = source.slice(noticeStart, noticeEnd)
+
+  assert.ok(noticeStart > -1 && noticeEnd > noticeStart)
+
+  // Without a microphone only the child's voice is missing. The mixed clip
+  // still carries the song and Trasto, and the Web Audio fallback is named.
+  assert.match(notice, /no se grabará tu voz/)
+  assert.match(notice, /canción/)
+  assert.match(notice, /voz de Trasto/)
+  assert.match(notice, /si el navegador no puede mezclar/)
+  assert.doesNotMatch(notice, /imagen sin sonido/)
+})
+
 test('day 11 voices every approved step and cancels it on pause or finish', () => {
   const source = readSource('components/games/GuidedDrawingGame.tsx')
 

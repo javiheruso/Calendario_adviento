@@ -169,6 +169,9 @@ checklist.
 3. Keep the karaoke instrumental base local unless a separate authorization covers it.
    The six style locutions are published; the carol base and lyric audio are not. The
    displayed traditional «Arre borriquito» lyric is fixed in code.
-4. Treat the recording mix (base + manager voices into `MediaRecorder`) as pending
-   real-device work; the current safe path records camera and microphone only.
+4. Run the day 1 recording mix (microphone + live music + Trasto voice into
+   `MediaRecorder`) on the family device: confirm both sources are clearly audible,
+   the song still ducks under Trasto without clipping, and a one-camera or
+   Web-Audio-unsupported device falls back without blocking the dance. Day 7 keeps the
+   microphone-only path as pending real-device work.
 5. Close the real-device QA and contractual review items before calling audio final.

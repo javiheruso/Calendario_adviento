@@ -45,6 +45,35 @@ export interface AudioPlayOptions {
   readonly gain?: number
 }
 
+export interface RecordingLimiterOptions {
+  readonly thresholdDb: number
+  readonly kneeDb: number
+  readonly ratio: number
+  readonly attackSeconds: number
+  readonly releaseSeconds: number
+}
+
+export interface RecordingMixOptions {
+  /** Microphone tap gain, from 0 to 1. */
+  readonly microphoneGain: number
+  /** Music tap gain applied on top of the live channel gain, from 0 to 1. */
+  readonly musicGain: number
+  /** Voice tap gain applied on top of the live channel gain, from 0 to 1. */
+  readonly voiceGain: number
+  /** Optional limiter that protects the summed taps from clipping. */
+  readonly limiter?: RecordingLimiterOptions
+}
+
+/**
+ * A recorder-ready audio track built from the live music/voice channels plus
+ * the camera microphone. `stop` disconnects the extra graph without touching
+ * the shared playback channels or closing the manager context.
+ */
+export interface RecordingMix {
+  readonly stream: MediaStream
+  stop(): void
+}
+
 /** Result of a voice request. Only one locution can be audible at a time. */
 export type VoicePlaybackState = 'started' | 'queued' | 'ignored'
 
@@ -455,6 +484,123 @@ export class AudioManager {
 
     this.musicPaused = false
     this.applyGains()
+  }
+
+  /**
+   * Builds a recorder-ready stream from the live music and voice channels plus
+   * an optional microphone stream.
+   *
+   * Connecting the existing channel gain nodes to an extra destination keeps
+   * normal speaker playback untouched. The taps therefore carry the same
+   * volume, mute, statue-pause and voice-ducking state the child hears, while
+   * the limiter stops the summed microphone + music + voice from clipping.
+   *
+   * Returns `null` when Web Audio is unavailable or the graph cannot be built;
+   * callers then keep the previous microphone-only recording path.
+   */
+  public createRecordingMix(
+    microphoneStream: MediaStream | null,
+    options: RecordingMixOptions,
+  ): RecordingMix | null {
+    const context = this.ensureContext()
+
+    if (!context || !this.channels) {
+      return null
+    }
+
+    let destination: MediaStreamAudioDestinationNode
+
+    try {
+      destination = context.createMediaStreamDestination()
+    } catch {
+      return null
+    }
+
+    const gains: GainNode[] = []
+    let microphoneSource: MediaStreamAudioSourceNode | null = null
+    let limiter: DynamicsCompressorNode | null = null
+    let stopped = false
+
+    const cleanup = () => {
+      if (stopped) {
+        return
+      }
+
+      stopped = true
+
+      for (const gain of gains) {
+        try {
+          gain.disconnect()
+        } catch {
+          // Already disconnected.
+        }
+      }
+
+      if (microphoneSource) {
+        try {
+          microphoneSource.disconnect()
+        } catch {
+          // Already disconnected.
+        }
+      }
+
+      if (limiter) {
+        try {
+          limiter.disconnect()
+        } catch {
+          // Already disconnected.
+        }
+      }
+
+      for (const track of destination.stream.getTracks()) {
+        try {
+          track.stop()
+        } catch {
+          // The recorder already released the track.
+        }
+      }
+    }
+
+    const tap = (source: AudioNode, value: number) => {
+      const gain = context.createGain()
+      gain.gain.value = Math.min(1, Math.max(0, Number.isFinite(value) ? value : 0))
+      source.connect(gain)
+      gain.connect(limiter as DynamicsCompressorNode)
+      gains.push(gain)
+    }
+
+    try {
+      limiter = context.createDynamicsCompressor()
+
+      if (options.limiter) {
+        limiter.threshold.value = options.limiter.thresholdDb
+        limiter.knee.value = options.limiter.kneeDb
+        limiter.ratio.value = options.limiter.ratio
+        limiter.attack.value = options.limiter.attackSeconds
+        limiter.release.value = options.limiter.releaseSeconds
+      }
+
+      limiter.connect(destination)
+
+      tap(this.channels.music, options.musicGain)
+      tap(this.channels.voice, options.voiceGain)
+
+      const audioTracks = microphoneStream?.getAudioTracks() ?? []
+
+      if (audioTracks.length > 0 && options.microphoneGain > 0) {
+        microphoneSource = context.createMediaStreamSource(new MediaStream(audioTracks))
+        tap(microphoneSource, options.microphoneGain)
+      }
+
+      if (context.state === 'suspended') {
+        void context.resume().catch(() => undefined)
+      }
+    } catch {
+      cleanup()
+      return null
+    }
+
+    return { stream: destination.stream, stop: cleanup }
   }
 
   public stopVoice(): void {

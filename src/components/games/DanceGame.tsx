@@ -8,14 +8,24 @@ import {
 } from 'react'
 import type { AlbumMediaMetadata } from '../../domain/album'
 import {
+  createRecordingMix,
   pauseMusic,
   playDanceMusic,
   playMissionSlot,
   resumeMusic,
   stopMusic,
 } from '../../audio/audioPackBridge'
+import type { RecordingMix } from '../../audio/audioManager'
 import { getAsset, type AssetId } from '../../domain/assets'
-import { cameraConstraints } from '../../domain/camera'
+import {
+  cameraConstraints,
+  streamFacingMode,
+  type CameraFacing,
+} from '../../domain/camera'
+import {
+  DANCE_RECORDING_LIMITER,
+  resolveDanceRecordingMix,
+} from '../../domain/games/danceRecording'
 import { MissionCompletionAction } from '../MissionCompletionAction'
 import { useMissionCompletion } from '../useMissionCompletion'
 import {
@@ -105,6 +115,9 @@ export function DanceGame({
 }: MissionGameProps) {
   const [state, setState] = useState(createDanceState)
   const [wantRecording, setWantRecording] = useState(false)
+  // The child usually dances in front of the phone, so the rear camera is the
+  // intended default. A missing rear camera falls back safely via `ideal`.
+  const [facing, setFacing] = useState<CameraFacing>('environment')
   const [previewStream, setPreviewStream] = useState<MediaStream | null>(null)
   const [cameraState, setCameraState] = useState<CameraState>('idle')
   const [cameraNotice, setCameraNotice] = useState<string | null>(null)
@@ -135,6 +148,7 @@ export function DanceGame({
   const streamRef = useRef<MediaStream | null>(null)
   const previewVideoRef = useRef<HTMLVideoElement | null>(null)
   const recorderRef = useRef<MediaRecorder | null>(null)
+  const recordingMixRef = useRef<RecordingMix | null>(null)
   const recordingUrlRef = useRef<string | null>(null)
   const stateRef = useRef(state)
   const completeRef = useRef(complete)
@@ -243,6 +257,12 @@ export function DanceGame({
     }
   }, [previewStream])
 
+  const releaseRecordingMix = useCallback(() => {
+    const mix = recordingMixRef.current
+    recordingMixRef.current = null
+    mix?.stop()
+  }, [])
+
   const stopActiveRecorder = useCallback(() => {
     const recorder = recorderRef.current
     recorderRef.current = null
@@ -251,10 +271,15 @@ export function DanceGame({
       try {
         recorder.stop()
       } catch {
-        // Leaving the mission or resetting: the track cleanup below is enough.
+        // Leaving the mission or resetting: the mix cleanup below is enough.
+        releaseRecordingMix()
       }
+      return
     }
-  }, [])
+
+    // No active recorder will emit `stop`, so release the mix right away.
+    releaseRecordingMix()
+  }, [releaseRecordingMix])
 
   const releasePreview = useCallback(() => {
     cameraRequestRef.current += 1
@@ -290,6 +315,8 @@ export function DanceGame({
       cameraRequestRef.current += 1
       recordingSessionRef.current += 1
       stopActiveRecorder()
+      // `onstop` ignores late events after unmount, so the mix is released here.
+      releaseRecordingMix()
       stopTracks(streamRef.current)
       streamRef.current = null
 
@@ -300,7 +327,7 @@ export function DanceGame({
 
       stopMusic()
     }
-  }, [stopActiveRecorder])
+  }, [releaseRecordingMix, stopActiveRecorder])
 
   // The dance end closes the recorder and releases the camera even before the
   // child taps "Continuar". A failed close never blocks mission completion.
@@ -315,7 +342,7 @@ export function DanceGame({
     streamRef.current = null
   }, [complete, stopActiveRecorder])
 
-  async function prepareCamera() {
+  async function prepareCamera(nextFacing: CameraFacing) {
     if (!cameraEnabledRef.current) {
       return
     }
@@ -333,54 +360,33 @@ export function DanceGame({
 
     releasePreview()
     const requestId = cameraRequestRef.current
+    const opposite: CameraFacing = nextFacing === 'user' ? 'environment' : 'user'
+    const requestedLabel = nextFacing === 'user' ? 'frontal' : 'trasera'
+    const oppositeLabel = opposite === 'user' ? 'frontal' : 'trasera'
 
     setCameraNotice(null)
     setCameraState('preparing')
 
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia(
-        cameraConstraints('user', true),
-      )
+    // Prefer the requested camera with sound. A missing or busy microphone
+    // should not also cost the image, and a one-camera device should still
+    // record with whichever camera it exposes.
+    const attempts: ReadonlyArray<{
+      facing: CameraFacing
+      withAudio: boolean
+      fallback: boolean
+    }> = [
+      { facing: nextFacing, withAudio: true, fallback: false },
+      { facing: nextFacing, withAudio: false, fallback: false },
+      { facing: opposite, withAudio: true, fallback: true },
+      { facing: opposite, withAudio: false, fallback: true },
+    ]
 
-      if (
-        !mountedRef.current ||
-        !cameraEnabledRef.current ||
-        completeRef.current ||
-        requestId !== cameraRequestRef.current
-      ) {
-        stopTracks(stream)
-        return
-      }
+    let permissionDenied = false
 
-      streamRef.current = stream
-      setPreviewStream(stream)
-      setCameraState('ready')
-
-      if (stateRef.current.started && wantRecordingRef.current && !recorderRef.current) {
-        void startRecording()
-      }
-    } catch (error) {
-      if (
-        !mountedRef.current ||
-        !cameraEnabledRef.current ||
-        completeRef.current ||
-        requestId !== cameraRequestRef.current
-      ) {
-        return
-      }
-
-      if (isPermissionDenied(error)) {
-        setCameraState('error')
-        setCameraNotice(
-          'No hay permiso para usar la cámara o el micrófono. Puedes bailar y completar la misión sin grabar.',
-        )
-        return
-      }
-
-      // A missing or busy microphone should not also cost the image.
+    for (const attempt of attempts) {
       try {
-        const videoOnly = await navigator.mediaDevices.getUserMedia(
-          cameraConstraints('user', false),
+        const stream = await navigator.mediaDevices.getUserMedia(
+          cameraConstraints(attempt.facing, attempt.withAudio),
         )
 
         if (
@@ -389,36 +395,60 @@ export function DanceGame({
           completeRef.current ||
           requestId !== cameraRequestRef.current
         ) {
-          stopTracks(videoOnly)
+          stopTracks(stream)
           return
         }
 
-        streamRef.current = videoOnly
-        setPreviewStream(videoOnly)
+        streamRef.current = stream
+        setPreviewStream(stream)
         setCameraState('ready')
-        setCameraNotice(
-          'No se pudo abrir el micrófono: la grabación tendrá imagen sin sonido. La misión sigue igual.',
-        )
+
+        // `ideal` lets a one-camera device fall back silently. Reflect what the
+        // browser actually selected so the selector never promises a dead side.
+        const actualFacing = streamFacingMode(stream)
+
+        if (actualFacing && actualFacing !== nextFacing) {
+          setFacing(actualFacing)
+        }
+
+        if (!attempt.withAudio) {
+          setCameraNotice(
+            'No se pudo abrir el micrófono: no se grabará tu voz. Con la mezcla de audio disponible, el vídeo sí incluirá la canción y la voz de Trasto; si el navegador no puede mezclar, quedará solo la imagen. La misión sigue igual.',
+          )
+        } else if (attempt.fallback) {
+          setCameraNotice(
+            `Este dispositivo no ofrece la cámara ${requestedLabel}; se está usando la ${oppositeLabel}. Puedes cambiar de cámara antes de grabar.`,
+          )
+        }
 
         if (stateRef.current.started && wantRecordingRef.current && !recorderRef.current) {
           void startRecording()
         }
-      } catch {
-        if (
-          !mountedRef.current ||
-          !cameraEnabledRef.current ||
-          completeRef.current ||
-          requestId !== cameraRequestRef.current
-        ) {
-          return
-        }
 
-        setCameraState('error')
-        setCameraNotice(
-          'No se pudo abrir la cámara. Puedes bailar y completar la misión sin grabar.',
-        )
+        return
+      } catch (error) {
+        if (isPermissionDenied(error)) {
+          permissionDenied = true
+          break
+        }
       }
     }
+
+    if (
+      !mountedRef.current ||
+      !cameraEnabledRef.current ||
+      completeRef.current ||
+      requestId !== cameraRequestRef.current
+    ) {
+      return
+    }
+
+    setCameraState('error')
+    setCameraNotice(
+      permissionDenied
+        ? 'No hay permiso para usar la cámara o el micrófono. Puedes bailar y completar la misión sin grabar.'
+        : 'No se pudo abrir la cámara. Puedes bailar y completar la misión sin grabar.',
+    )
   }
 
   async function startRecording() {
@@ -433,11 +463,43 @@ export function DanceGame({
     }
 
     const mimeType = selectRecorderMimeType(mediaRecorderSupports)
+    const hasMicrophone = media.getAudioTracks().length > 0
+    let recordingStream = media
+
+    // Blend the live music and Trasto's voice with the microphone so the saved
+    // clip does not depend on the speaker volume captured by the microphone.
+    // Without Web Audio the previous microphone-only stream is still recorded.
+    releaseRecordingMix()
+
+    const levels = resolveDanceRecordingMix(hasMicrophone)
+    const mix = createRecordingMix(media, {
+      microphoneGain: levels.microphone,
+      musicGain: levels.music,
+      voiceGain: levels.voice,
+      limiter: DANCE_RECORDING_LIMITER,
+    })
+
+    if (mix) {
+      recordingMixRef.current = mix
+      recordingStream = new MediaStream([
+        ...media.getVideoTracks(),
+        ...mix.stream.getAudioTracks(),
+      ])
+    } else if (hasMicrophone) {
+      setCameraNotice(
+        'No se pudo preparar la mezcla de audio: se grabará el micrófono directo. El baile sigue igual.',
+      )
+    }
+
+    if (!mountedRef.current) {
+      releaseRecordingMix()
+      return
+    }
 
     try {
       const recorder = mimeType
-        ? new MediaRecorder(media, { mimeType })
-        : new MediaRecorder(media)
+        ? new MediaRecorder(recordingStream, { mimeType })
+        : new MediaRecorder(recordingStream)
       const sessionId = recordingSessionRef.current + 1
       recordingSessionRef.current = sessionId
       const chunks: Blob[] = []
@@ -455,6 +517,8 @@ export function DanceGame({
 
         recordingSessionRef.current += 1
         stopActiveRecorder()
+        // The session id changed, so `onstop` ignores its cleanup callback.
+        releaseRecordingMix()
         setRecorderState('error')
         setRecordingNotice(
           'La grabación se ha detenido por un error. Puedes seguir bailando y completar la misión sin grabar.',
@@ -466,29 +530,33 @@ export function DanceGame({
           return
         }
 
-        const type = recorder.mimeType || mimeType || ''
-        const blob = new Blob(chunks, type ? { type } : undefined)
+        try {
+          const type = recorder.mimeType || mimeType || ''
+          const blob = new Blob(chunks, type ? { type } : undefined)
 
-        if (blob.size === 0) {
-          setRecorderState('error')
-          setRecordingNotice(
-            'La grabación terminó sin datos. No se ha creado ningún vídeo; la misión sigue completada.',
-          )
-          return
+          if (blob.size === 0) {
+            setRecorderState('error')
+            setRecordingNotice(
+              'La grabación terminó sin datos. No se ha creado ningún vídeo; la misión sigue completada.',
+            )
+            return
+          }
+
+          const url = URL.createObjectURL(blob)
+
+          if (recordingUrlRef.current) {
+            URL.revokeObjectURL(recordingUrlRef.current)
+          }
+
+          recordingUrlRef.current = url
+          setRecordingUrl(url)
+          setRecordingBlob(blob)
+          setRecordingType(type || null)
+          setRecorderState('ready')
+          setRecordingNotice(null)
+        } finally {
+          releaseRecordingMix()
         }
-
-        const url = URL.createObjectURL(blob)
-
-        if (recordingUrlRef.current) {
-          URL.revokeObjectURL(recordingUrlRef.current)
-        }
-
-        recordingUrlRef.current = url
-        setRecordingUrl(url)
-        setRecordingBlob(blob)
-        setRecordingType(type || null)
-        setRecorderState('ready')
-        setRecordingNotice(null)
       }
 
       recorder.start()
@@ -496,6 +564,7 @@ export function DanceGame({
       setRecorderState('recording')
       setRecordingNotice(null)
     } catch {
+      releaseRecordingMix()
       setRecorderState('error')
       setRecordingNotice(
         'Este navegador no ha podido iniciar la grabación. Puedes bailar y completar la misión sin grabar.',
@@ -517,6 +586,8 @@ export function DanceGame({
   function restart() {
     recordingSessionRef.current += 1
     stopActiveRecorder()
+    // A new session id makes the recorder's `onstop` skip its cleanup.
+    releaseRecordingMix()
     clearRecordingResult()
     releasePreview()
     setCameraState('idle')
@@ -528,7 +599,7 @@ export function DanceGame({
     setState(next)
 
     if (cameraEnabled && wantRecording) {
-      void prepareCamera()
+      void prepareCamera(facing)
     }
   }
 
@@ -543,15 +614,34 @@ export function DanceGame({
 
     if (enabled) {
       clearRecordingResult()
-      void prepareCamera()
+      void prepareCamera(facing)
       return
     }
 
     recordingSessionRef.current += 1
     stopActiveRecorder()
+    releaseRecordingMix()
     releasePreview()
     setCameraState('idle')
     setCameraNotice(null)
+  }
+
+  /**
+   * Front/rear switches are only offered before a recording starts. During the
+   * preview the old stream is fully stopped before the new one is requested;
+   * while the dance or the recorder is active the controls are disabled so a
+   * mid-recording swap cannot corrupt the clip.
+   */
+  function handleFacingChange(nextFacing: CameraFacing) {
+    if (!cameraEnabled || recordingControlsLocked || nextFacing === facing) {
+      return
+    }
+
+    setFacing(nextFacing)
+
+    if (wantRecording) {
+      void prepareCamera(nextFacing)
+    }
   }
 
   async function handleSaveRecording() {
@@ -739,9 +829,37 @@ export function DanceGame({
                 <span>Quiero grabar un recuerdo (opcional)</span>
               </label>
 
+              <div className="dance-recording__row">
+                <span className="dance-recording__label">Cámara</span>
+                <div className="dance-facing" role="group" aria-label="Cámara para grabar">
+                  <button
+                    type="button"
+                    className={`button button--secondary dance-facing__button${
+                      facing === 'environment' ? ' dance-facing__button--active' : ''
+                    }`}
+                    aria-pressed={facing === 'environment'}
+                    disabled={recordingControlsLocked}
+                    onClick={() => handleFacingChange('environment')}
+                  >
+                    Trasera
+                  </button>
+                  <button
+                    type="button"
+                    className={`button button--secondary dance-facing__button${
+                      facing === 'user' ? ' dance-facing__button--active' : ''
+                    }`}
+                    aria-pressed={facing === 'user'}
+                    disabled={recordingControlsLocked}
+                    onClick={() => handleFacingChange('user')}
+                  >
+                    Frontal
+                  </button>
+                </div>
+              </div>
+
               <p className="dance-recording__note" role="status">
                 {cameraState === 'idle'
-                  ? 'Marca la casilla si quieres grabar. Se usará la cámara frontal.'
+                  ? 'Marca la casilla si quieres grabar. Se usará la cámara trasera por defecto.'
                   : cameraState === 'preparing'
                     ? 'Pidiendo permiso para cámara y micrófono…'
                     : cameraState === 'ready'
@@ -766,8 +884,9 @@ export function DanceGame({
                     aria-label="Vista previa de la cámara"
                   />
                   <p className="dance-recording__note">
-                    Solo se graban la cámara y el micrófono. La interfaz del baile no
-                    aparece en el vídeo.
+                    El vídeo incluye la cámara, tu voz y la canción con Trasto. La
+                    interfaz del baile no aparece en el vídeo y nada se sube a ningún
+                    servidor.
                   </p>
                 </div>
               ) : null}

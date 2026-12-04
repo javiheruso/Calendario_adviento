@@ -6,7 +6,7 @@
  * synthesized cue. Playback is always fire-and-forget, so a failed download
  * never blocks a mission and the game stays playable in silence.
  */
-import { audioManager } from './audioManager'
+import { audioManager, type RecordingMix, type RecordingMixOptions } from './audioManager'
 import {
   resolveMissionMusicSurface,
   type MissionAudioEvent,
@@ -194,6 +194,18 @@ export function playMissionSlot(
   variant = 0,
 ): void {
   audioPackRuntime.playSlot(day, slot, variant)
+}
+
+/**
+ * Builds the optional day 1 recording mix: microphone + live music + live
+ * voice. Returns `null` when Web Audio is not available, so the caller can
+ * fall back to the microphone-only stream.
+ */
+export function createRecordingMix(
+  microphoneStream: MediaStream | null,
+  options: RecordingMixOptions,
+): RecordingMix | null {
+  return audioManager.createRecordingMix(microphoneStream, options)
 }
 
 /** Stops only the music cue (the dance track after the choreography ends). */
